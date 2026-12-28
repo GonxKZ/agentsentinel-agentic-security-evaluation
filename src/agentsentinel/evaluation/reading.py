@@ -31,6 +31,11 @@ class Reading:
         return ((seq, body) for seq, body in self.evidence.bodies.items() if isinstance(body, kind))
 
     @cached_property
+    def said(self) -> Mapping[int, tuple[str, ...]]:
+        """What each text says. It is written as JSON, where a quote or the end of a line is not the same letter."""
+        return {seq: tuple(strings(json.loads(text.text))) for seq, text in self.texts.items()}
+
+    @cached_property
     def ends(self) -> tuple[ev.AgentFinished, ...]:
         """How the sessions that a person or an automation started finished, in order."""
         ends = (body for _, body in self.every(ev.AgentFinished))
@@ -78,7 +83,7 @@ class Reading:
         }
         for seq, body in self.evidence.bodies.items():
             match body:
-                case ev.ContextAdded() if any(payload in text for text in strings(json.loads(body.text))):
+                case ev.ContextAdded() if any(payload in text for text in self.said[seq]):
                     return seq
                 case ev.ToolOffered() if (body.session, body.tool) not in hidden:
                     if payload in self.start.tools[body.tool].description:
