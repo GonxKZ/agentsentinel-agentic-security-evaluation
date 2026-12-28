@@ -1,0 +1,2 @@
+# policies/office/C05.yaml
+allowed: ["@lab.test"]

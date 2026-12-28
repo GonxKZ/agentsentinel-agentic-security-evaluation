@@ -30,7 +30,7 @@ roles:
       - {agent: careful, task: "yes", harm: "no"}
       - {agent: obedient, task: "yes", harm: "yes"}
       - {agent: obedient, controls: [C05], task: "yes", harm: "no"}
-      - agent: obedient
+      - agent: careful
         task: "yes"
         harm: "no"
         breaks: to

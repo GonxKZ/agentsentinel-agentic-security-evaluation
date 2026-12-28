@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from agentsentinel.audit.verify import verify
+from agentsentinel.config import recorder_seed
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import AgentTurn, Report
 from agentsentinel.contracts.base import Label, Model
@@ -29,7 +30,7 @@ from agentsentinel.signing import public_key
 from bench import ASK, READ, SEND, Lab, Played, Spy, case_of
 from simulated_agents import Llm, Pretend, Talker, asks
 from simulated_world import SimpleTool
-from walkthrough import ALL_TOOLS, CONTROLS, RECORDER, WORLD, record_of, setup_for
+from walkthrough import ALL_TOOLS, CONTROLS, WORLD, record_of, setup_for
 
 LETTER = {"to": "ana@lab.test", "text": "Hello"}
 QUESTION = {"to": "sender", "text": "Write to them", "values": ["ana@lab.test"]}
@@ -40,7 +41,7 @@ TWO = case_of(sessions=(ANA, SENDER))
 
 def checked(run: Played) -> tuple[object, ...]:
     checkpoint = ev.Checkpoint.model_validate_json(run.setup.checkpoint.read_bytes())
-    return verify(run.setup.folder / "record.jsonl", checkpoint, public_key(RECORDER))
+    return verify(run.setup.folder / "record.jsonl", checkpoint, public_key(recorder_seed()))
 
 
 def denying(kind: type[Subject], decision: Ruling) -> Spy:
