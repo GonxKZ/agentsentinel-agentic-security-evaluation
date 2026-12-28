@@ -14,8 +14,8 @@ jobs:
     name: ${{ matrix.part }}
     strategy:
       fail-fast: false
-      matrix:
-        part: [secrets, code, dependencies, workflows, image] # targets of the Makefile
+      matrix: # few jobs, because each one waits for a machine and then ends in a minute
+        part: [source, image] # targets of the Makefile
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -26,7 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
-      - run: make "$PART"
+      - run: make --keep-going "$PART" # one finding does not hide the others
         env:
           PART: ${{ matrix.part }}
           GH_TOKEN: ${{ github.token }} # zizmor asks GitHub which commit each action is

@@ -8,7 +8,7 @@ ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520
 HADOLINT = hadolint/hadolint:v2.17.0-alpine@sha256:4bddb3dfc0f5183dfd32ddd0d63b4371a472b1845dd967aef63bc2cd7a89a480
 TRIVY = aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
-.PHONY: check format e2e security secrets code dependencies workflows image
+.PHONY: check format e2e security source secrets code dependencies workflows image
 
 check:
 	$(RUN) ruff format --check .
@@ -24,7 +24,9 @@ format:
 e2e:
 	@set -e; for script in scripts/e2e/[!_]*.py; do echo "== $$script"; $(RUN) python "$$script"; done
 
-security: secrets code dependencies workflows image
+security: source image
+
+source: secrets code dependencies workflows
 
 secrets:
 	$(IN_DOCKER) $(GITLEAKS) git --no-banner --redact .
