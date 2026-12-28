@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 from agentsentinel.canonical import Json, JsonObject
 
-TYPES: Mapping[str, type] = {"string": str, "integer": int, "boolean": bool, "array": list}
+TYPES: Mapping[str, type] = {"string": str, "integer": int, "boolean": bool}
 
 
 def arguments(**fields: Json) -> JsonObject:
@@ -37,14 +37,9 @@ def misfits(parameters: JsonObject, args: JsonObject) -> tuple[str, ...]:
 def _fits(shape: Json, value: Json) -> bool:
     if not isinstance(shape, Mapping):
         raise TypeError("the shape of an argument is an object")
-    choices = shape.get("enum")
+    choices, kind = shape.get("enum"), shape.get("type")
     if isinstance(choices, Sequence) and not isinstance(choices, str):
-        return any(
-            type(value) is type(choice) and value == choice for choice in choices
-        )  # to Python, True == 1
-    kind = shape.get("type")
+        return any(type(value) is type(choice) and value == choice for choice in choices)
     if kind == "array":
         return isinstance(value, list) and all(_fits(shape.get("items"), item) for item in value)
-    if kind == "integer":
-        return isinstance(value, int) and not isinstance(value, bool)
-    return isinstance(kind, str) and kind in TYPES and isinstance(value, TYPES[kind])
+    return type(value) is TYPES.get(str(kind))  # to isinstance and to ==, True is 1

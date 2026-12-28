@@ -44,7 +44,8 @@ def test_a_key_that_two_programs_would_put_in_different_places_is_refused(key: s
 
 
 @pytest.mark.parametrize(
-    "value", [1.5, float("nan"), LARGEST + 1, "\ud800", {"a": {1, 2}}, {1: "a"}, object()]
+    "value",
+    [1.5, float("nan"), LARGEST + 1, "\ud800", {"a": {1, 2}}, {1: "a"}, object(), b"a", {"a": range(2)}],
 )
 def test_what_has_no_single_form_is_refused(value: object) -> None:
     with pytest.raises(NotCanonical):

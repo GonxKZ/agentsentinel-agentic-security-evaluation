@@ -86,16 +86,16 @@ def _check(value: Json, levels: int) -> None:
         case str():
             if not value.isascii() and any("\ud800" <= letter <= "\udfff" for letter in value):
                 raise NotCanonical("lone surrogate")
-        case Mapping() | Sequence():
+        case dict() | list() | tuple():
             if not levels:
                 raise NotCanonical("nested too deeply")
-            if isinstance(value, Mapping):
+            if isinstance(value, dict):
                 for key in value:
                     _check_key(key)
                 value = tuple(value.values())
             for item in value:
                 _check(item, levels - 1)
-        case _:  # pyright: ignore[reportUnnecessaryComparison]
+        case _:
             raise NotCanonical(f"type not allowed: {type(value).__name__}")
 
 

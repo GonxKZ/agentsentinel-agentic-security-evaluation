@@ -51,6 +51,7 @@ def test_a_tool_that_breaks_is_a_failure_of_the_call(monkeypatch: pytest.MonkeyP
         {"result": 1},
         {"result": 1, "effects": [], "more": 1},
         {"result": 1.5, "effects": []},
+        {"result": b"raw", "effects": []},
         {"result": 1, "effects": [{"kind": "message.send"}]},
         {"result": 1, "effects": [{"kind": "message.send", "fields": {}, "stamp": {"owner": "bea"}}]},
     ],
