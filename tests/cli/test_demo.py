@@ -38,6 +38,11 @@ def test_what_it_shows(agentsentinel: Agentsentinel) -> None:
     assert "inline" in said.out
 
 
+def test_the_readme_shows_what_it_says(agentsentinel: Agentsentinel) -> None:
+    readme = Path(__file__).parents[2] / "README.md"
+    assert f"```text\n{agentsentinel('demo').out}```" in readme.read_text()
+
+
 def test_two_of_them_say_and_write_the_same(agentsentinel: Agentsentinel, tmp_path: Path) -> None:
     assert agentsentinel("demo") == agentsentinel("demo")
     outs = tmp_path / "one", tmp_path / "other"
