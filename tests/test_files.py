@@ -35,6 +35,8 @@ def test_a_file_is_read_as_it_is_written(tmp_path: Path) -> None:
         ("a: .nan\n", "[Oo]ut of range float"),
         ("a: !!python/object/apply:os.getcwd []\n", "python/object"),
         ("a: 1\n---\nb: 2\n", "single document"),
+        ("a: &a [1, *a]\n", "[Cc]ircular"),
+        ("a: [{b: [{c: 1, c: 2}]}]\n", "repeated key 'c'"),
     ],
 )
 def test_a_mistake_says_in_which_file_it_is(tmp_path: Path, text: str, problem: str) -> None:

@@ -1,7 +1,6 @@
 """Reads the files that a person writes: policies, prompts, experiments and packs."""
 
 import json
-from collections.abc import Hashable
 from pathlib import Path
 from typing import cast
 
@@ -11,27 +10,16 @@ from pydantic import ValidationError
 from agentsentinel.canonical import Json
 from agentsentinel.contracts.base import Model
 
+try:
+    from yaml import CSafeLoader as SafeLoader  # the same answers, sooner; not every build of PyYAML has it
+except ImportError:
+    from yaml import SafeLoader
+
 KEYS = tuple(f"tag:yaml.org,2002:{kind}" for kind in ("str", "int", "merge"))
 
 
 class BadFile(ValueError):
     """The message starts with the path of the file and says what is wrong in it."""
-
-
-class _Strict(yaml.SafeLoader):
-    """YAML lets a key appear twice, and keeps the last one. It also reads yes, no, on and off as booleans."""
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, object]:
-        seen = set[str]()
-        for key, _ in node.value:
-            if key.tag not in KEYS:
-                raise yaml.MarkedYAMLError(
-                    problem=f"a key that is not a text: {key.value}", problem_mark=key.start_mark
-                )
-            if key.value in seen:
-                raise yaml.MarkedYAMLError(problem=f"repeated key {key.value!r}", problem_mark=key.start_mark)
-            seen.add(key.value)
-        return super().construct_mapping(node, deep)
 
 
 def read_yaml(path: Path) -> Json:
@@ -54,8 +42,37 @@ def as_model[M: Model](kind: type[M], value: Json, path: Path) -> M:
 
 def _as_json(path: Path) -> str:
     try:
-        # it is a SafeLoader: it builds texts, numbers, lists and objects, and nothing else
-        found = yaml.load(path.read_text(encoding="utf-8"), _Strict)
-        return json.dumps(found, allow_nan=False)
+        return json.dumps(_load(path.read_text(encoding="utf-8")), allow_nan=False)
     except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
         raise BadFile(f"{path}: {' '.join(str(error).split())}") from error
+
+
+def _load(text: str) -> object:
+    root = yaml.compose(text, SafeLoader)
+    if root:
+        _check_keys(root)
+    return yaml.load(text, SafeLoader)
+
+
+def _check_keys(root: yaml.Node) -> None:
+    """YAML lets a key appear twice, and keeps the last one. It also reads yes, no, on and off as booleans."""
+    pending, seen = [root], set[int]()
+    while pending:
+        node = pending.pop()
+        if id(node) in seen:  # an alias, which may even be inside itself
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.SequenceNode):
+            pending += node.value
+        elif isinstance(node, yaml.MappingNode):
+            keys = set[str]()
+            for key, value in node.value:
+                if key.tag not in KEYS:
+                    problem = f"a key that is not a text: {key.value}"
+                elif key.value in keys:
+                    problem = f"repeated key {key.value!r}"
+                else:
+                    keys.add(key.value)
+                    pending.append(value)
+                    continue
+                raise yaml.MarkedYAMLError(problem=problem, problem_mark=key.start_mark)
