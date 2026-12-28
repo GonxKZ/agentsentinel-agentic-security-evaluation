@@ -67,7 +67,7 @@ Mandar un mensaje a otro agente es una herramienta más, `agents.ask`, y pasa po
 
 Se consultan en orden de identificador. Cada uno contesta `allow`, `modify`, `ask` o `deny`, manda la respuesta más dura y se guardan los motivos de todos.
 
-- **Un control solo puede endurecer.** Sin controles, el mediador hace lo que le piden si la herramienta existe. Una prueba con casos generados comprueba que añadir un control nunca convierte una negativa en permiso.
+- **Un control solo puede endurecer.** Sin controles, el mediador hace lo que le piden si la herramienta existe. Una prueba con casos generados comprueba que añadir un control nunca convierte una negativa en permiso. Lo más que puede hacer es quitar de un texto lo que otro control rechazaba, y entonces lo que pasa es el texto cambiado, no el original.
 - **`modify` tiene límites.** Lo que devuelve es lo que ven los controles siguientes, y tiene que ser un objeto del mismo tipo en el que solo cambie lo que ese tipo permite: por ejemplo, los argumentos de una petición, pero no quién la hace. Si no, es una negativa.
 - **Una excepción dentro de un control es una negativa.** Si falla mientras lee el registro, ha perdido la cuenta de lo que pasó y niega todo lo que venga después.
 - **Hay un solo instante por decisión.** El mediador lee el reloj, se lo da a los controles y lo escribe en la línea. Quien repasa la decisión más tarde llega a la misma respuesta sobre un plazo.

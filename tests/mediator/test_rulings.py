@@ -98,6 +98,25 @@ def test_one_more_control_never_turns_a_no_into_a_yes(
         assert ORDER.index(after) >= ORDER.index(before)
 
 
+def broken(subject: Subject) -> Ruling:
+    raise ZeroDivisionError("a detail that nobody needs")
+
+
+def confused(subject: Subject) -> Ruling:
+    return Ruling("modify", ("C98.changed",), REQUEST)
+
+
+@given(st.lists(ones, max_size=5), st.sampled_from([broken, confused]), st.integers(0, 5))
+def test_one_that_fails_says_no_whatever_the_others_say(
+    ruled: list[tuple[str, Decision]], failing: Callable[[Subject], Ruling], position: int
+) -> None:
+    guards = [guard(f"C{n}", about_letters(*one)) for n, one in enumerate(ruled)]
+    guards.insert(position, guard("C98", failing))
+    _, decision, reasons = combine(guards, replace(ITEM, text='{"text":"xyz"}'))
+    assert decision == "deny"
+    assert sum(reason.startswith("C98.failed:") for reason in reasons) == 1
+
+
 def test_every_reason_is_kept_and_each_control_sees_what_the_previous_one_left() -> None:
     subject, decision, reasons = combine(
         [
@@ -176,10 +195,6 @@ def test_and_nothing_else(subject: Subject, other: Subject) -> None:
 
 
 # --- a control that breaks
-def broken(subject: Subject) -> Ruling:
-    raise ZeroDivisionError("a detail that nobody needs")
-
-
 @pytest.mark.parametrize("subject", SUBJECTS)
 def test_a_control_that_breaks_says_no(subject: Subject) -> None:
     assert combine([guard("C04", broken)], subject) == (subject, "deny", ("C04.failed:ZeroDivisionError",))
