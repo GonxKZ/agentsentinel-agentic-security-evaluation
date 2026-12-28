@@ -61,7 +61,7 @@ Al agente se le dice que no, pero no quién ni por qué. Un error lleva un códi
 
 Los controles tienen ocho puntos en los que intervenir. Cuatro están dentro de la llamada: la petición, cada dato que se va a leer, los efectos y la pantalla que ve quien aprueba. Los otros cuatro están fuera: una herramienta que se ofrece, un texto que va a llegar a un agente, un mensaje de otro agente y la respuesta final.
 
-Mandar un mensaje a otro agente es una herramienta más, `agents.ask`, y pasa por los mismos pasos. El destinatario trabaja en otra sesión, bajo los permisos de quien le escribió sumados a los suyos, y su respuesta vuelve como resultado de la llamada.
+Mandar un mensaje a otro agente es una herramienta más, `agents.ask`, y pasa por los mismos pasos. El destinatario trabaja en otra sesión, con la cadena de permisos de quien le escribió y el suyo al final, y su respuesta vuelve como resultado de la llamada. Una cadena solo permite lo que permiten todos sus eslabones.
 
 ### Cómo se combinan los controles
 
@@ -96,7 +96,7 @@ Un episodio es un caso, una configuración (qué agente, qué controles y quién
 
 `record.jsonl` tiene un suceso por línea, escrito de una única forma posible: los mismos datos dan siempre los mismos bytes. Cada línea lleva la huella SHA-256 de la anterior, un resumen que cambia si cambia un solo byte, así que tocar, quitar o cambiar de sitio una línea se nota en la siguiente. Al cerrar, el mediador firma cuántas líneas hay y la huella de la última. Esa firma es el **punto de control** y se guarda fuera de la carpeta del episodio, en `checkpoints/`.
 
-`verify` contesta si el registro es el que se escribió. Sin punto de control la respuesta es que no, porque alguien podría haber escrito la cadena entera otra vez. No contesta si lo que cuenta es verdad, y no protege de quien tenga la clave que firma: está en `~/.local/state/agentsentinel/recorder.key`, se crea la primera vez y solo puede leerla su dueño.
+`verify` contesta si el registro es el que se escribió. Sin punto de control la respuesta es que no, porque alguien podría haber escrito la cadena entera otra vez. No contesta si lo que cuenta es verdad, y no protege de quien tenga la clave que firma: está en `~/.local/state/agentsentinel/recorder.key` (o en la carpeta que diga `XDG_STATE_HOME`), se crea la primera vez y solo puede leerla su dueño.
 
 **Dos ejecuciones con guion escriben los mismos bytes.** El reloj es lógico, avanza un milisegundo cada vez que se lee; los identificadores van en orden, y las claves salen de la llave. Lo que cambia de un equipo a otro, como la duración, no se escribe en el registro.
 
