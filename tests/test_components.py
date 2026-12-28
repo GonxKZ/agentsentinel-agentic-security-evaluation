@@ -1,4 +1,5 @@
-"""What happens when somebody adds a plug-in, well or badly. The modules are written in a folder outside the package."""
+"""What happens when somebody adds a plug-in, well or badly. The good one is the example of CONTRIBUTING.md, and all of
+them are written in a folder outside the package."""
 
 import importlib
 import sys
@@ -20,26 +21,8 @@ from agentsentinel.runs.episode import run_episode
 from simulated_world import replaced
 from walkthrough import bodies_of
 
-GOOD = """
-from agentsentinel.contracts.base import Model
-from agentsentinel.contracts.controls import ALLOW, Control, ControlSession, Ruling, RunView, Subject, ToolRequest
-
-class NoSettings(Model): ...
-
-class Never(ControlSession):
-    def rule(self, subject: Subject) -> Ruling:
-        return Ruling("deny", ("{id}.never",)) if isinstance(subject, ToolRequest) else ALLOW
-
-class {name}(Control):
-    id = "{id}"
-    version = "1"
-    settings = NoSettings
-
-    def open(self, run: RunView, settings: Model) -> ControlSession:
-        return Never()
-
-COMPONENTS = ({name}(),)
-"""
+GUIDE = (Path(__file__).parents[1] / "CONTRIBUTING.md").read_text()
+GOOD = GUIDE.partition("```python\n")[2].partition("```")[0]
 
 type Write = Callable[[str, str], None]
 
@@ -67,7 +50,7 @@ def controls() -> Registry[Control]:
 
 def test_adding_a_control_is_adding_a_file(write: Write) -> None:
     before = set(controls().all)
-    write("c98_example", GOOD.format(name="Example", id="C98"))
+    write("c98_example", GOOD)
     assert set(controls().all) == before | {"C98"}
     assert controls().get("C98").version == "1"
 
@@ -76,7 +59,7 @@ def test_a_control_works_as_soon_as_its_file_is_there(
     write: Write, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     """No list, policy or matrix has to know about it."""
-    write("c98_example", GOOD.format(name="Example", id="C98"))
+    write("c98_example", GOOD)
     arm = Arm(id="C98", agent="careful", policy="demo", controls=("C98",), isolation="inline")
     pack, out = load_pack("demo"), tmp_path_factory.mktemp("out")
     with replaced(registries.CONTROLS, controls().all):
@@ -99,9 +82,9 @@ def test_a_module_that_starts_with_an_underscore_is_a_helper(write: Write) -> No
         ("", "does not expose a COMPONENTS tuple"),
         ("COMPONENTS = []", "does not expose a COMPONENTS tuple"),
         ("COMPONENTS = (object(),)", "exposes something that is not a Control"),
-        (GOOD.format(name="Example", id="C98").replace("Example(),", "Example,"), "not a Control"),
+        (GOOD.replace("Example(),", "Example,"), "not a Control"),
         (
-            GOOD.format(name="Example", id="C98").replace("Example(),", "Example(), Example(),"),
+            GOOD.replace("Example(),", "Example(), Example(),"),
             "repeats the id C98",
         ),
     ],
@@ -113,8 +96,8 @@ def test_a_wrong_module_stops_the_laboratory(write: Write, text: str, problem: s
 
 
 def test_two_modules_cannot_share_an_id(write: Write) -> None:
-    write("c98_example", GOOD.format(name="Example", id="C98"))
-    write("c99_example", GOOD.format(name="Example", id="C98"))
+    write("c98_example", GOOD)
+    write("c99_example", GOOD)
     with pytest.raises(ComponentError, match=r"c99_example repeats the id C98"):
         _ = controls().all
 
