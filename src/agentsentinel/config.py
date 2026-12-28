@@ -17,7 +17,7 @@ from agentsentinel.contracts.config import Arm, Experiment
 from agentsentinel.contracts.controls import Control
 from agentsentinel.contracts.world import ToolSpec
 from agentsentinel.files import BadFile, as_model, read_model, read_yaml
-from agentsentinel.registries import AGENTS, APPROVERS, CONTROLS, MODELS
+from agentsentinel.registries import AGENTS, APPROVERS, CONTROLS, MODELS, TOOLS
 
 POLICIES = Path(__file__).with_name("policies")
 PROMPTS = Path(__file__).with_name("prompts")
@@ -121,6 +121,8 @@ def _playable(arm: Arm, path: Path) -> None:
     _known(APPROVERS, arm.approver, path)
     for name in arm.controls:
         _known(CONTROLS, name, path)
+    for name in arm.tool_texts:
+        _known(TOOLS, name, path)
     if arm.model:
         as_model(_known(MODELS, arm.model.adapter, path).options, arm.model.options, path)
     if agent.scripted and arm.model:

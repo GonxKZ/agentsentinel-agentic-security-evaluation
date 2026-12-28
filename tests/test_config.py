@@ -191,6 +191,11 @@ def test_a_plan(tmp_path: Path) -> None:
             "none",
         ),
         ("agent: talker, policy: demo", "agent: talker, prompt: none, policy: demo", "no prompt 'none'"),
+        (
+            "id: platform, agent: obedient",
+            "id: platform, tool_texts: {office.none: x}, agent: obedient",
+            "office.none",
+        ),
         ("id: controls, agent", "id: platform, agent", "platform"),
         ("change: controls", "change: control", "control"),
         ("{controls: [GH-01]}", "{control: [GH-01]}", "control"),
