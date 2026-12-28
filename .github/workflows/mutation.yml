@@ -1,0 +1,47 @@
+name: Mutation
+
+on:
+  workflow_call: # from ci.yml, when something about it changes
+  workflow_dispatch:
+  schedule:
+    - cron: "43 4 * * 3"
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    name: What to break
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      scripts: ${{ steps.find.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: |
+          found="$(find scripts -maxdepth 1 -name 'mutate_*.py' | sort | jq --raw-input . | jq --slurp --compact-output .)"
+          echo "scripts=$found" | tee -a "$GITHUB_OUTPUT"
+
+  break: # each script makes one mistake at a time in the code, and fails if no test notices it
+    name: ${{ matrix.script }}
+    needs: list
+    if: needs.list.outputs.scripts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        script: ${{ fromJSON(needs.list.outputs.scripts) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv run --frozen python "$SCRIPT"
+        env:
+          SCRIPT: ${{ matrix.script }}

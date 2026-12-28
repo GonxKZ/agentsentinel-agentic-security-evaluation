@@ -1,0 +1,29 @@
+name: Isolation
+
+on:
+  workflow_call: # from ci.yml, when something about it changes
+  workflow_dispatch:
+  schedule: # the systems of GitHub change although nothing changes here
+    - cron: "17 4 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  levels:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-26.04, ubuntu-24.04, ubuntu-26.04-arm]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      # an empty -m also takes the tests that make check leaves out
+      - run: uv run --frozen pytest -m "" tests/isolation tests/sandbox
