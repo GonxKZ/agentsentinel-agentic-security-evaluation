@@ -193,9 +193,8 @@ def test_an_agent_that_talks_with_a_model(walk: Walkthrough) -> None:
     entries, spent = entries_of(run), walk.played[run]
     assert spent == Usage(500, 50, 2.5, (), ("pretend-1",))
     talk = [request for request in model.asked if not request.form]
-    for earlier, later in pairwise(
-        talk
-    ):  # a conversation only grows, and so the provider can keep what it has read
+    # a conversation only grows, and so the provider can keep what it has read
+    for earlier, later in pairwise(talk):
         assert later.turns[: len(earlier.turns)] == earlier.turns
         assert (later.system, later.tools) == (earlier.system, earlier.tools)
     asked = bodies_of(entries, ev.ToolRequested)[1]

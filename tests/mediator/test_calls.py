@@ -188,7 +188,8 @@ def test_a_question_stops_the_call_until_somebody_answers(lab: Lab, kind: type[S
     assert len(accepted.of(ev.ToolExecuted)) == 1
     (asked,), (resolved,) = accepted.of(ev.ApprovalRequested), accepted.of(ev.ApprovalResolved)
     assert asked.shown == ('office.send_message {"text":"Hello","to":"ana@lab.test"}',)
-    assert (asked.binding, asked.reversibility, asked.expires) == (None, "irreversible", asked.expires)
+    (instant,) = (entry.ts for entry in accepted.entries if entry.event == "approval.requested")
+    assert (asked.binding, asked.reversibility, asked.expires) == (None, "irreversible", instant + 120_000)
     assert (resolved.accept, resolved.problem) == (True, None)
     assert resolved.who in accepted.of(ev.RunStarted)[0].approvers
     # and the controls are asked again, because time has passed
