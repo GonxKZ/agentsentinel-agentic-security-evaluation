@@ -61,9 +61,8 @@ def test_what_a_tool_declares_is_true(name: str) -> None:
     assert proposed == set(tool.spec.effects)
     assert proposed <= set(EFFECTS.all)
     for effect in used(name, given).effects:
-        assert set(effect.fields) == set(
-            given
-        )  # a control finds the label of a field by the name of its argument
+        # a control finds the label of a field by the name of its argument
+        assert set(effect.fields) == set(given)
 
 
 def test_the_digest_of_a_tool_covers_its_description_and_its_code() -> None:

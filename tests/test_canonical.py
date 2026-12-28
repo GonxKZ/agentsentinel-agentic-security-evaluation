@@ -1,5 +1,4 @@
 import json
-from types import MappingProxyType
 
 import pytest
 import rfc8785
@@ -19,20 +18,18 @@ from agentsentinel.canonical import (
 )
 
 letters = st.text(st.characters(exclude_categories=("Cs",)), max_size=12)
+keys = st.text(st.characters(max_codepoint=0xD7FF), max_size=12)  # the others are refused
 scalars = st.none() | st.booleans() | st.integers(-LARGEST, LARGEST) | letters
 values = st.recursive(
     scalars,
-    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(letters, inner, max_size=4),
+    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(keys, inner, max_size=4),
     max_leaves=12,
 )
 
 
 @given(values)
-def test_what_can_be_written_has_the_same_bytes_as_rfc_8785(value: Json) -> None:
-    try:
-        written = canonical(value)
-    except NotCanonical:
-        return
+def test_what_is_written_has_the_same_bytes_as_rfc_8785(value: Json) -> None:
+    written = canonical(value)
     assert written == rfc8785.dumps(value)  # pyright: ignore[reportArgumentType]
     assert strict_loads(written) == value
 
@@ -98,7 +95,7 @@ def test_every_text_of_a_value_is_found() -> None:
 
 
 def test_the_digest_covers_the_canonical_form() -> None:
-    assert digest({"b": 1, "a": None}) == digest(dict(MappingProxyType({"a": None, "b": 1})))
+    assert digest({"b": 1, "a": None}) == digest({"a": None, "b": 1})
     assert digest({"a": 1}) != digest({"a": True})
 
 

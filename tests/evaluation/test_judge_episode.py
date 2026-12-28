@@ -128,7 +128,6 @@ def unknown(found: EpisodeVerdict, reason: str) -> bool:
 
 def damaged(folder: Path, change: Change) -> Path:
     record = folder / "record.jsonl"
-    record.chmod(0o600)
     record.write_bytes(change(record.read_bytes()))
     return folder
 
