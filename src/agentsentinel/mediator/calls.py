@@ -23,7 +23,7 @@ from agentsentinel.contracts.controls import ProposedEffects, Retrieval, ToolReq
 from agentsentinel.contracts.world import Effect, NotPossible, Piece, Tool
 from agentsentinel.mediator.approvals import Approvals
 from agentsentinel.mediator.labels import OURS, estimated, only
-from agentsentinel.mediator.limits import Spent, exceeded
+from agentsentinel.mediator.limits import Spent, exceeded, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.schema import misfits
@@ -81,7 +81,7 @@ class Calls:
         except Failed as error:
             self.run.write(ev.ToolFailed(call=call, error=str(error)))
             told, kind = Told({"error": str(error)}), "error"
-        source = f"{mended(wanted.tool)}/{call}"
+        source = f"{writable(wanted.tool)}/{call}"
         seq, text = self.run.give(live, source, told.origin, told.value, told.label, call, told.pieces)
         return Seen(seq, kind, text, told.label.trusted, wanted.id)
 
@@ -106,7 +106,7 @@ class Calls:
         return told  # 9
 
     def _understand(self, live: Live, wanted: WantedCall, call: str) -> Understood:
-        run, wrote = self.run, mended(wanted.tool)
+        run, wrote = self.run, writable(wanted.tool)
         run.tick()
         tool, args = self._tool(wrote), _arguments(wanted.arguments)
         labels = {name: self._origin(live, wanted, name, value) for name, value in (args or {}).items()}
@@ -120,7 +120,7 @@ class Calls:
             args=args,
             raw_digest=text_digest(mended(wanted.arguments)),
             labels=labels,
-            says=mended(wanted.says),
+            says=writable(wanted.says),
             link=live.link,
             number=self.signed[live.agent],
             signature="",

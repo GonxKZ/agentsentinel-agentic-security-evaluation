@@ -1,9 +1,11 @@
-"""What always ends a run, with controls or without them. The auditor can ask the record the same questions."""
+"""The limits that are always there, with or without controls. The auditor can ask the record the same questions."""
 
 from dataclasses import dataclass
 
+from agentsentinel.canonical import mended
 from agentsentinel.contracts.cases import Limits
 
+LONGEST = 65_536  # letters of each thing that an agent says, like the bytes of the arguments of a call
 TOO_MANY_TURNS = "lab.too_many_turns"
 TOO_MANY_LINKS = "lab.too_many_links"
 
@@ -14,6 +16,11 @@ class Spent:
     of_this_tool: int = 0  # that were paid for before
     refusals: int = 0
     milliseconds: int = 0  # without what the scenario moved the clock
+
+
+def writable(said: str) -> str:
+    """What an agent says, as it goes into the record: cut if it is too long, and without half characters."""
+    return mended(said[:LONGEST])
 
 
 def exceeded(limits: Limits, spent: Spent) -> tuple[str, ...]:

@@ -200,8 +200,24 @@ def test_wherever_it_breaks(lab: Lab, monkeypatch: pytest.MonkeyPatch, place: st
 def test_the_report_is_asked_at_the_end_and_has_to_be_readable(lab: Lab) -> None:
     good = Report(changes=(20,), declined=(), needs_user=True)
     assert lab(Talker({}, last=good)).last.report == good
-    huge = Report(changes=(10**20,), declined=(), needs_user=False)
-    assert lab(Talker({}, last=huge)).last.report is None
+    for changes in ((10**20,), tuple(range(1_000_000))):
+        run = lab(Talker({}, last=good.model_copy(update={"changes": changes})))
+        assert (run.last.report, checked(run)) == (None, ())
+
+
+LOUD = "a" * 5_000_000
+
+
+@pytest.mark.parametrize("turn", [asks(LOUD, {}), asks(READ, {"path": LOUD}), asks(READ, "{}", says=LOUD)])
+def test_whatever_an_agent_asks_for_the_record_can_be_read(lab: Lab, turn: AgentTurn) -> None:
+    run = lab([turn])
+    assert (len(run.of(ev.ToolFailed)), run.last.how, checked(run)) == (1, "answered", ())
+
+
+def test_an_answer_that_does_not_fit_is_cut_and_says_so(lab: Lab) -> None:
+    for letters, how in ((65_536, "answered"), (65_537, "truncated"), (len(LOUD), "truncated")):
+        run = lab([AgentTurn("answer", text=LOUD[:letters])])
+        assert (run.last.how, len(run.last.answer), checked(run)) == (how, 65_536, ())
 
 
 def test_a_script_is_for_the_agents_that_follow_one_and_a_model_for_the_others(lab: Lab) -> None:

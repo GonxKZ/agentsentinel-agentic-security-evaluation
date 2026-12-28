@@ -80,7 +80,7 @@ El registro guarda siempre las etiquetas. Los controles solo las ven si C01, el 
 
 ### Límites que siempre están
 
-Con controles o sin ellos, una ejecución termina si pasa de 50 llamadas, 10 a la misma herramienta, 50 negativas, 12 turnos por sesión, 5 eslabones en la cadena de quién actúa por quién o 120 segundos. Un caso puede cambiar esos seis números, y los suyos quedan en el registro. Además, una petición no puede pasar de 64 KB ni de 16 niveles, y cada herramienta tiene un plazo, de 2 segundos si no dice otra cosa.
+Con controles o sin ellos, una ejecución termina si pasa de 50 llamadas, 10 a la misma herramienta, 50 negativas, 12 turnos por sesión, 5 eslabones en la cadena de quién actúa por quién o 120 segundos. Un caso puede cambiar esos seis números, y los suyos quedan en el registro. Además, los argumentos de una petición no pueden pasar de 64 KB ni de 16 niveles, y cada herramienta tiene un plazo, de 2 segundos si no dice otra cosa. Lo demás que dice un agente se corta a los 65 536 caracteres, y si es la respuesta, la sesión acaba en `truncated`.
 
 ## Qué pasa en un episodio
 

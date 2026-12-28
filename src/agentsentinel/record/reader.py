@@ -4,9 +4,7 @@ from pydantic import ValidationError
 
 from agentsentinel.canonical import DEEPEST, NotCanonical, strict_loads
 from agentsentinel.contracts.events import Checkpoint, Entry
-from agentsentinel.record.lines import line_of
-
-LONGEST = 4_000_000  # bytes of one line
+from agentsentinel.record.lines import LONGEST, line_of
 
 
 class RecordError(ValueError):

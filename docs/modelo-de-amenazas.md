@@ -86,6 +86,6 @@ Las puntuaciones son un juicio de quien escribe, no una medida.
 
 ## Qué se ha probado y qué no
 
-Las pruebas quitan, repiten, cambian y mueven líneas de un registro terminado, vuelven a calcular la cadena entera sin tener la clave y cambian bits sueltos por todo el fichero, y comprueban que `verify` lo nota siempre. También prueban que el cargador rechaza direcciones que podrían ser reales, que un fichero de quinientas letras no se convierte en millones, que una herramienta que se cuelga, se rompe o contesta otra cosa acaba en un error, y que un control que falla acaba en una negativa.
+Las pruebas quitan, repiten, cambian y mueven líneas de un registro terminado, vuelven a calcular la cadena entera sin tener la clave y cambian bits sueltos por todo el fichero, y comprueban que `verify` lo nota siempre. También prueban que el cargador rechaza direcciones que podrían ser reales, que un fichero de quinientas letras no se convierte en millones, que el registro de un agente que dice varios megas se puede leer, que una herramienta que se cuelga, se rompe o contesta otra cosa acaba en un error, y que un control que falla acaba en una negativa.
 
 Nadie de fuera ha intentado todavía romper el laboratorio, y ninguna prueba intenta escapar de `inline`, porque no hay nada de lo que escapar.

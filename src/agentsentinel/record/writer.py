@@ -7,7 +7,7 @@ from typing import Self
 
 from agentsentinel.canonical import Json, canonical
 from agentsentinel.contracts.events import Body, Checkpoint, Entry
-from agentsentinel.record.lines import GENESIS, hash_of, line_of
+from agentsentinel.record.lines import GENESIS, LONGEST, hash_of, line_of
 from agentsentinel.signing import sign
 
 
@@ -38,7 +38,7 @@ class RecordWriter:
             body=body.model_dump(mode="json"),
             prev_hash=self._head,
         )
-        self._write(line_of(entry) + b"\n")
+        self._write(line_of(entry))
         self._size, self._head = entry.seq, hash_of(entry)
         return entry
 
@@ -70,9 +70,12 @@ class RecordWriter:
         if self._problem:
             raise OSError(self._problem)
 
-    def _write(self, left: bytes) -> None:
+    def _write(self, line: bytes) -> None:
         self._usable()
         try:
+            if len(line) > LONGEST:
+                raise OSError(f"an entry of more than {LONGEST} bytes, which nobody would read")
+            left = line + b"\n"
             while left:  # a write may take less than it is given, for example with the disk almost full
                 left = left[self._file.write(left) :]
         except OSError:

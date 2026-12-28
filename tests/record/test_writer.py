@@ -106,6 +106,19 @@ def test_after_a_failed_write_nothing_else_gets_in(tmp_path: Path) -> None:
         read_record(tmp_path / "run-1.jsonl")
 
 
+def test_what_nobody_could_read_is_not_written(tmp_path: Path) -> None:
+    record, path = writer(tmp_path), tmp_path / "run-1.jsonl"
+    record.add(ev.ToolFailed(call="c1", error=""), 11)
+    longest = 4_000_000 - len(path.read_bytes().splitlines()[0])
+    record.add(ev.ToolFailed(call="c1", error="a" * longest), 11)
+    assert len(read_record(path)) == 2
+    with pytest.raises(OSError, match="4000000"):
+        record.add(ev.ToolFailed(call="c1", error="a" * (longest + 1)), 11)
+    assert len(read_record(path)) == 2
+    with pytest.raises(OSError, match="could not be written"):
+        record.close(12)
+
+
 def good_line(**changes: Json) -> bytes:
     entry: dict[str, Json] = {
         "v": 1,

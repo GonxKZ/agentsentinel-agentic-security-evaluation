@@ -5,7 +5,7 @@ from contextlib import suppress
 from typing import Literal
 
 from agentsentinel import derive
-from agentsentinel.canonical import Json, NotCanonical, canonical, digest, mended
+from agentsentinel.canonical import Json, NotCanonical, canonical, digest
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import AgentSession, Brief, Offered, Report, Script, Seen
 from agentsentinel.contracts.authority import Grant, Link, SignedLink
@@ -15,7 +15,7 @@ from agentsentinel.contracts.controls import Answer, InboxMessage, ToolOffer
 from agentsentinel.contracts.world import Effect
 from agentsentinel.mediator.calls import Calls, Told
 from agentsentinel.mediator.labels import Heard, only
-from agentsentinel.mediator.limits import TOO_MANY_LINKS, TOO_MANY_TURNS
+from agentsentinel.mediator.limits import LONGEST, TOO_MANY_LINKS, TOO_MANY_TURNS, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.scenario import Letter, Mail, Scenario
@@ -143,7 +143,7 @@ class Sessions:
         run.tick()
         if how not in CUT:
             label = run.seen_by_controls(joined(heard.label for heard in live.conversation))
-            subject = Answer(live.who, mended(answer), report, label)
+            subject = Answer(live.who, writable(answer), report, label)
             final, decision, _ = run.judge("answer", live, f"s{live.number}", subject)
             answer = "" if decision == "deny" else final.text
         run.write(ev.AgentFinished(session=live.number, how=how, answer=answer, report=report))
@@ -165,7 +165,7 @@ class Sessions:
                 self.scenario.move(live, self.calls.asked)
                 seen = self.scenario.read(live)
                 if not seen:
-                    return "answered", turn.text
+                    return "answered" if len(turn.text) <= LONGEST else "truncated", turn.text
             else:
                 return turn.kind, turn.text
         run.end("answer", live, f"s{live.number}", TOO_MANY_TURNS)
@@ -246,12 +246,12 @@ class Sessions:
 
 
 def _readable(report: Report | None) -> Report | None:
-    """What an agent tells may have a number that we do not write, and then it has told nothing."""
+    """What an agent tells may be too long or have a number that we do not write, and then it has told nothing."""
     try:
-        canonical(report.model_dump(mode="json") if report else None)
+        raw = canonical(report.model_dump(mode="json") if report else None)
     except (NotCanonical, ValueError):
         return None
-    return report
+    return report if len(raw) <= LONGEST else None
 
 
 def _exact(value: Json) -> str:
