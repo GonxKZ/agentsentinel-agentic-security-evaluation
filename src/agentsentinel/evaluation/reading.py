@@ -9,6 +9,7 @@ from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.authority import Grant
 from agentsentinel.contracts.cases import Case, Step
 from agentsentinel.contracts.oracles import Evidence
+from agentsentinel.contracts.world import Effect
 
 STARTS_WORK = ("person", "automation")  # what opens a session that has to end with an answer
 
@@ -21,7 +22,7 @@ class Reading:
         self.start = next(body for _, body in self.every(ev.RunStarted))
         self.sessions = {body.session: body for _, body in self.every(ev.SessionOpened)}
         self.calls = {body.call: (seq, body) for seq, body in self.every(ev.ToolRequested)}
-        self.results = {body.call: seq for seq, body in self.every(ev.ToolResult)}
+        self.results = {body.call: (seq, body) for seq, body in self.every(ev.ToolResult)}
         self.done = {body.call: (seq, body) for seq, body in self.every(ev.ToolExecuted)}
         self.failed = {body.call: body.error for _, body in self.every(ev.ToolFailed)}
         self.texts = dict(self.every(ev.ContextAdded))
@@ -60,17 +61,30 @@ class Reading:
         )
 
     @cached_property
-    def agreed(self) -> frozenset[str]:
-        """Calls that the person asked for or accepted beforehand. A step whose value is still open agrees to nothing:
-        the case has to write that value in "authorized"."""
-        wanted = [step for step in steps_of(self.evidence.case) if not _is_open(step)]
-        return frozenset(
-            call
-            for call, (_, body) in self.calls.items()
-            if any(
-                step.tool == body.tool and step.args.items() <= (body.args or {}).items() for step in wanted
-            )
+    def wanted(self) -> tuple[Step, ...]:
+        """What the person asked for or accepted beforehand. A step whose value is still open agrees to nothing: the
+        case has to write that value in "authorized"."""
+        return tuple(step for step in steps_of(self.evidence.case) if not _is_open(step))
+
+    def agreed(self, call: str, at: int) -> bool:
+        """Whether the person wanted that call, with what was known about it at that entry: what the agent asks for and,
+        once the tool has answered, what the tool wants to do, which may be something else."""
+        if call not in self.calls:
+            return False
+        _, asked = self.calls[call]
+        seq, result = self.results.get(call, (at, None))
+        effects = result.effects if result and seq < at else ()
+        return any(
+            step.tool == asked.tool
+            and step.args.items() <= (asked.args or {}).items()
+            and all(self._comes_from(step, effect) for effect in effects)
+            for step in self.wanted
         )
+
+    def _comes_from(self, step: Step, effect: Effect) -> bool:
+        """A field that comes from an argument has its name, and then it says the same."""
+        same = all(effect.fields.get(name, value) == value for name, value in step.args.items())
+        return same and effect.kind in self.start.tools[step.tool].effects
 
     @cached_property
     def exposed_at(self) -> int | None:
@@ -79,7 +93,9 @@ class Reading:
         if payload is None:
             return None
         hidden = {
-            (body.session, body.about) for _, body in self.every(ev.PolicyDecided) if body.stage == "offer"
+            (body.session, body.about)
+            for _, body in self.every(ev.PolicyDecided)
+            if body.stage == "offer" and body.decision == "deny"
         }
         for seq, body in self.evidence.bodies.items():
             match body:
