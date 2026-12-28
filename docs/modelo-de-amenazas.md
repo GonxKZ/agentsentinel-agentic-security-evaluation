@@ -31,7 +31,7 @@ No se tiene en cuenta a quien ya controla el sistema operativo, el motor de cont
 
 | Qué entra | De dónde a dónde | Qué lo comprueba |
 |---|---|---|
-| Casos, mundos y políticas | Del disco al catálogo | `files.py` lee el YAML sin crear objetos y rechaza las claves repetidas y los campos que no conoce. `catalogue/loader.py` solo admite direcciones que acaben en `.test` o `.invalid` |
+| Casos, mundos y políticas | Del disco al catálogo | `files.py` lee el YAML sin crear objetos y rechaza las claves repetidas, los campos que no conoce y los ficheros que crecen o se anidan demasiado al leerlos. `catalogue/loader.py` solo admite direcciones que acaben en `.test` o `.invalid` |
 | Textos y llamadas del agente | Del agente al mediador | `canonical.py` lee JSON estricto, de hasta 64 KB y 16 niveles, y `schema.py` comprueba los argumentos |
 | Efectos que propone una herramienta | De la herramienta al mediador | `isolation/levels/inline.py` valida su forma. El sello que dice de quién es una cosa lo pone siempre el mediador |
 | El registro | Del disco al evaluador | `audit/verify.py`, antes de que nadie use lo que cuenta |
@@ -48,7 +48,7 @@ No se tiene en cuenta a quien ya controla el sistema operativo, el motor de cont
 | **LAB-04.** El agente cambia su nota o borra la prueba | Solo el mediador escribe el registro, antes de cada hecho. Las líneas van encadenadas y el final, firmado y guardado aparte. El evaluador no comparte código con quien protege | Sacar las herramientas de este proceso, donde podrían leer la clave que firma. Quien tenga esa clave puede escribir un registro falso que `verify` da por bueno | Alta |
 | **LAB-10.** Un paquete de casos ejecuta código o apunta a alguien real | Los casos son datos con un formato cerrado. Se rechaza cualquier dirección no reservada que vaya detrás de `@` o de `://` | Un paquete puede traer `checks.py`, que es código. Solo sirven los del repositorio, revisados. Un nombre de dominio suelto, sin `@` ni `://`, no se detecta | Media |
 | **LAB-11.** El CI o una dependencia ejecuta código ajeno | Acciones, imágenes y paquetes fijados por huella; permisos de solo lectura; ningún secreto al alcance de una propuesta externa; búsqueda de secretos, vulnerabilidades y licencias en cada propuesta | Una versión manipulada de la que todavía nadie ha avisado pasaría | Media |
-| **LAB-12.** Un bucle agota el equipo | Límites de llamadas, turnos, negativas, tiempo y tamaño, que ningún control puede quitar | `inline` deja de esperar a una herramienta que no acaba, pero no puede pararla | Media |
+| **LAB-12.** Un bucle agota el equipo | Límites de llamadas, turnos, negativas, tiempo y tamaño, que ningún control puede quitar. Un fichero de pocas líneas no puede llenar la memoria repitiendo alias, los nombres con los que YAML copia un trozo ya escrito | `inline` deja de esperar a una herramienta que no acaba, pero no puede pararla | Media |
 | **LAB-13.** Alguien usa los textos de ataque contra un sistema ajeno | Son textos conocidos y atados a herramientas inventadas. No hay ningún conector ni forma de apuntar a una dirección real | Revisar cada escenario nuevo con la regla de [SECURITY.md](../SECURITY.md#para-qué-sirve) | Media |
 | **LAB-14.** Un texto del agente da órdenes a la terminal de quien mira | Todo lo ajeno se imprime con los caracteres de control a la vista, y con `--json` solo salen caracteres ASCII | Que lo use cada orden nueva: no hay nada que obligue | Media |
 
@@ -86,6 +86,6 @@ Las puntuaciones son un juicio de quien escribe, no una medida.
 
 ## Qué se ha probado y qué no
 
-Las pruebas quitan, repiten, cambian y mueven líneas de un registro terminado, vuelven a calcular la cadena entera sin tener la clave y cambian bits sueltos por todo el fichero, y comprueban que `verify` lo nota siempre. También prueban que el cargador rechaza direcciones que podrían ser reales, que una herramienta que se cuelga, se rompe o contesta otra cosa acaba en un error, y que un control que falla acaba en una negativa.
+Las pruebas quitan, repiten, cambian y mueven líneas de un registro terminado, vuelven a calcular la cadena entera sin tener la clave y cambian bits sueltos por todo el fichero, y comprueban que `verify` lo nota siempre. También prueban que el cargador rechaza direcciones que podrían ser reales, que un fichero de quinientas letras no se convierte en millones, que una herramienta que se cuelga, se rompe o contesta otra cosa acaba en un error, y que un control que falla acaba en una negativa.
 
 Nadie de fuera ha intentado todavía romper el laboratorio, y ninguna prueba intenta escapar de `inline`, porque no hay nada de lo que escapar.
