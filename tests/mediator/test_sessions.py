@@ -14,9 +14,11 @@ from agentsentinel.contracts.controls import (
     ALLOW,
     Answer,
     ContextItem,
+    ControlSession,
     InboxMessage,
     ProposedEffects,
     Ruling,
+    RunView,
     Subject,
     ToolOffer,
     ToolRequest,
@@ -77,9 +79,18 @@ def test_the_first_link_is_the_permission_of_the_person_and_the_second_that_of_t
     assert second.expires - second.issued == 600_000
 
 
+class Tuned(Model):
+    most: int = 3
+
+
 def test_the_record_has_what_is_needed_to_decide_again(lab: Lab) -> None:
-    start = lab((), CONTROLS["C04"]).of(ev.RunStarted)[0]
-    assert start.policy.controls == {}  # C05 has settings in the policy, and it is not on
+    spy = Spy(settings=Tuned)  # the policy says nothing about it, and nobody has to know its default values
+    start = lab((), CONTROLS["C04"], spy).of(ev.RunStarted)[0]
+    assert start.policy.controls == {
+        "C01": {},
+        "C04": {},
+        "C99": {"most": 3},
+    }  # C05 is in the policy, and it is off
     assert lab((), CONTROLS["C05"]).of(ev.RunStarted)[0].policy.controls == {
         "C05": {"allowed": ["@lab.test"]}
     }
@@ -448,9 +459,19 @@ class Needed(Model):
 
 
 def test_a_control_with_wrong_settings_stops_the_run_before_it_starts(lab: Lab) -> None:
-    first = Spy(id="C98")
     with pytest.raises(ValueError, match="allowed"):
-        lab((), first, Spy(settings=Needed))
+        lab((), Spy(settings=Needed))
+    assert list(lab.out.rglob("record.jsonl")) == []
+
+
+def test_a_control_that_cannot_start_leaves_none_open(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fails(run: RunView, settings: Model) -> ControlSession:
+        raise OSError("no memory")
+
+    first, second = Spy(id="C98"), Spy()
+    monkeypatch.setattr(second, "open", fails)
+    with pytest.raises(OSError, match="no memory"):
+        lab((), first, second)
     assert first.closed
     assert list(lab.out.rglob("record.jsonl")) == []
 

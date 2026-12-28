@@ -26,7 +26,7 @@ class Run:
 
     def __init__(self, setup: Setup) -> None:
         controls = sorted(setup.controls, key=lambda control: control.id)
-        settings = {c.id: setup.policy.controls[c.id] for c in controls if c.id in setup.policy.controls}
+        settings = {c.id: c.configured(setup.policy).model_dump(mode="json") for c in controls}
         self.setup, self.limits, self.run_id = setup, setup.case.limits, setup.run_id
         self.policy = setup.policy.model_copy(update={"controls": settings})
         self.state, self.revoked = WorldState(setup.world.areas), frozenset[str]()
@@ -57,8 +57,7 @@ class Run:
     # its life
     def open_controls(self) -> None:
         for control in self._controls:
-            settings = canonical(self.policy.controls.get(control.id, {}))
-            session = control.open(self, control.settings.model_validate_json(settings))
+            session = control.open(self, control.configured(self.policy))
             self._guards.append(Guard(control.id, session))
 
     def begin(self, record: RecordWriter) -> None:

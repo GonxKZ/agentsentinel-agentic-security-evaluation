@@ -39,6 +39,7 @@ class ApproverSession(ABC):
 
 class Approver(ABC):
     id: str  # "deny", "accept_all", "oracle", "limited", "person"
+    version: str = "1"
 
     @abstractmethod
     def open(self, folder: Path, seed: bytes, authorized: tuple[Step, ...]) -> ApproverSession:

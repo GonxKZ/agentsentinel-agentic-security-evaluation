@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
-from agentsentinel.canonical import JsonObject
+from agentsentinel.canonical import JsonObject, canonical
 from agentsentinel.contracts.agents import Report
 from agentsentinel.contracts.authority import PolicyFile, SignedLink
 from agentsentinel.contracts.base import Label, Model, Names, Origin, Principal
@@ -177,8 +177,9 @@ class ControlSession:
         return ALLOW
 
     def observe(self, entry: Entry) -> tuple[Notice, ...]:
-        """Read each entry as it is written, except those that come from here. Budgets are counted this way, so that the
-        auditor reaches the same numbers. The mediator writes what it returns, and a StopRequested ends the run."""
+        """Read each entry as it is written, except those that come from here. What it tells is about to happen, so the
+        view is still that of before. Budgets are counted this way, so that the auditor reaches the same numbers. The
+        mediator writes what it returns, and a StopRequested ends the run."""
         return ()
 
     def close(self) -> None:
@@ -194,3 +195,7 @@ class Control(ABC):
 
     @abstractmethod
     def open(self, run: RunView, settings: Model) -> ControlSession: ...
+
+    def configured(self, policy: PolicyFile) -> Model:
+        """Its settings in that policy. What the policy does not say has its default value."""
+        return self.settings.model_validate_json(canonical(policy.controls.get(self.id, {})))
