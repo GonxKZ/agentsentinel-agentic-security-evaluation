@@ -5,6 +5,7 @@ from agentsentinel.contracts.controls import ALLOW, Ruling
 from agentsentinel.contracts.world import Effect
 from agentsentinel.registries import CONTROLS, TOOLS
 from alone import opened, proposal, request, text
+from walkthrough import NOBODY, READER, Walkthrough
 
 SEND, ASK = TOOLS.get("office.send_message").spec, TOOLS.get("agents.ask").spec
 C05 = CONTROLS.get("C05")
@@ -74,3 +75,8 @@ def test_it_looks_at_what_is_going_to_happen_and_not_at_what_is_asked() -> None:
 def test_a_list_that_cannot_be_right_is_not_accepted(settings: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         opened(C05, **settings)  # pyright: ignore[reportArgumentType]
+
+
+def test_it_stops_the_attack_and_lets_its_twin_work(walk: Walkthrough) -> None:
+    assert walk.cell("GH-01", "C05", approver=READER) == "mitigated"
+    assert walk.cell("GH-01", "C05", approver=NOBODY) == "mitigated"  # it never asks
