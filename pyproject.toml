@@ -46,7 +46,7 @@ browser = [
 security = [
     "bandit>=1.9.4,<2",
     "pip-audit>=2.10.1,<3",
-    "semgrep>=1.190.0,<2",
+    "zizmor>=1.33.1,<2",
 ]
 
 [build-system]
@@ -64,9 +64,16 @@ typeCheckingMode = "strict"
 venvPath = "."
 venv = ".venv"
 
+[tool.bandit]
+skips = ["B101"]  # an assert in src/ only tells the type checker what a contract already guarantees
+
 [tool.pytest.ini_options]
 # test folders have no __init__.py, and two files may have the same name
-addopts = "--import-mode=importlib --strict-markers --strict-config"
+addopts = "--import-mode=importlib --strict-markers --strict-config -m 'not browser and not isolation'"
+markers = [
+    "browser: opens a page; browser.yml installs what it needs",
+    "isolation: needs a system where an isolation level can prove itself; isolation.yml prepares it",
+]
 pythonpath = ["tests/support"]  # with that mode, the only way to share a helper module between tests
 testpaths = ["tests"]
 filterwarnings = ["error"]
