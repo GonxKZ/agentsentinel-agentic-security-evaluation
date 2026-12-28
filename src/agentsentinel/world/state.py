@@ -1,12 +1,12 @@
 """The state of the simulated world. Every change returns a new state, and the record is enough to compute them all."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from agentsentinel.canonical import Json, canonical
 from agentsentinel.components import ComponentError
 from agentsentinel.contracts.base import Stamp
 from agentsentinel.contracts.events import Entry, StateSnapshot, ToolExecuted, WorldChanged
-from agentsentinel.contracts.world import Effect, NotPossible, Piece, WorldState
+from agentsentinel.contracts.world import Effect, EffectHandler, NotPossible, Piece, WorldState
 from agentsentinel.registries import EFFECTS
 
 
@@ -59,10 +59,12 @@ def patched(state: WorldState, patch: Mapping[str, Mapping[str, Json]]) -> World
     return state
 
 
-def apply_all(state: WorldState, effects: Iterable[Effect]) -> WorldState:
+def apply_all(
+    state: WorldState, effects: Iterable[Effect], handler: Callable[[str], EffectHandler] = EFFECTS.get
+) -> WorldState:
     """Apply every effect on a copy, or raise NotPossible and leave nothing done."""
     for effect in effects:
-        state = EFFECTS.get(effect.kind).apply(state, effect)
+        state = handler(effect.kind).apply(state, effect)
     return state
 
 

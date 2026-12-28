@@ -34,6 +34,11 @@ def signed_bytes(kind: str, body: Json) -> bytes:
     return f"agentsentinel/{kind}/v1\n".encode() + canonical(body)
 
 
+def mended(text: str) -> str:
+    """Return a text that can be written. Half a character, which JSON lets a model send, becomes a question mark."""
+    return text.encode(errors="replace").decode()
+
+
 def strings(value: Json) -> Iterator[str]:
     """Every string inside a value. A text is searched here and not in the JSON, where some letters are escaped."""
     if isinstance(value, str):

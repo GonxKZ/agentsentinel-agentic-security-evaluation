@@ -2,6 +2,8 @@
 
 import os
 from pathlib import Path
+from types import TracebackType
+from typing import Self
 
 from agentsentinel.canonical import Json, canonical
 from agentsentinel.contracts.events import Body, Checkpoint, Entry
@@ -17,6 +19,15 @@ class RecordWriter:
         self._checkpoint, self._run, self._seed = checkpoint, run_id, seed
         self._size, self._head, self._problem = 0, GENESIS, ""
         self._file = os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb", buffering=0)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, at: TracebackType | None
+    ) -> None:
+        """Leave the file. A record that nobody closed stays without its checkpoint."""
+        self._end(self._problem or "the run was abandoned")
 
     def add(self, body: Body, at: int) -> Entry:
         entry = Entry(
