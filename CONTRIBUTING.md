@@ -19,8 +19,8 @@ make check
 Las pruebas que necesitan un navegador o un encierro de verdad están marcadas con `browser` e `isolation` y no entran en `make check`. Para pasar las primeras:
 
 ```bash
-uv run playwright install chromium
-uv run pytest -m browser tests/browser
+uv run --frozen playwright install chromium
+uv run --frozen pytest -m browser tests/browser
 ```
 
 ## Cómo se trabaja
