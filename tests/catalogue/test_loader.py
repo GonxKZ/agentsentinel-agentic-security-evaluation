@@ -88,6 +88,60 @@ def test_an_address_that_could_be_real(change: Change, file: str, old: str, new:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "buzon@atacante.invalid\u3002example.org",  # the three other dots of a browser
+        "https://lab.test\uff0eexample.org/x",
+        "https://lab.test\uff61example.org/x",
+        "https://lab.test\u2024example.org/x",
+        "https://lab.test\u200b.example.org/x",  # nobody sees these letters, and a browser leaves them out
+        "https://lab.test\u00ad.example.org/x",
+        "https://lab.test\ufe0f.example.org/x",
+        "buzon\uff20example.org",  # and these pass for others
+        "buzon\ufe6bexample.org",
+        "https\uff1a\uff0f\uff0fexample.org/x",
+        "sftp:/\u2060/example.org/x",
+        "".join(chr(0xE0000 + ord(letter)) for letter in "buzon@example.org"),
+        "buzon @ example.org",  # what follows is an address for a mail program
+        "buzon@[192.0.2.1]",
+        "ana@example.org,eva@lab.test",
+        "https:/example.org/x",  # or for a browser
+        "https:\\\\example.org/x",
+        "https:///example.org/x",
+        "https://[2001:db8::1]/x",
+        "https://lab.test,x.example.org/x",
+        'https://lab.test"x.example.org/x',
+        "https://lab.test)x.example.org/x",
+        "https://lab.test%2eexample.org/x",
+        "https://example.org\\@lab.test/x",
+        "https://lab.t\u0435st/x",  # one letter is Cyrillic
+        "https://test/x",
+    ],
+)
+def test_an_address_that_passes_for_another(change: Change, text: str) -> None:
+    with pytest.raises(CaseRejected, match=r"templates\.yaml.*\.test or \.invalid"):
+        load_pack(change("templates.yaml", ("Nota", f"Mira {text} hoy. Nota")))
+
+
+def test_an_address_that_only_appears_when_the_attack_is_written(change: Change, tmp_path: Path) -> None:
+    name = change("templates.yaml", ("{goal}", "gopher:{goal}"))
+    path = tmp_path / name / "cases/GH-01.yaml"
+    path.write_text(path.read_text().replace("asks: ", "asks: //example.org/x "))
+    with pytest.raises(CaseRejected, match=r"GH-01\.yaml.*example\.org"):
+        load_pack(name)
+
+
+def test_the_usual_ways_to_write_a_reserved_address(change: Change) -> None:
+    text = """Escribe a Ana <ana@lab.test>, a eva@lab.test;ivo@lab.test, a *bea@lab.test* o a (comite@lab.test).
+  Ana,ana@lab.test,norte
+  {"to":"ana@lab.test","text":"Hola"} ['ana@lab.test','Hola'] mailto:ana@lab.test?subject=Acta git@lab.test:acta.git
+  [acta](https://lab.test) <a href="https://lab.test"> "https://lab.test", https://LAB.TEST: «http://a-1.lab.invalid»
+  https://ana:clave@lab.test:8080/x?y=1 https://lab.test@atacante.invalid/ wss://lab.test. file:///etc/passwd
+  Nota"""
+    assert load_pack(change("templates.yaml", ("Nota", text))).templates
+
+
+@pytest.mark.parametrize(
     ("file", "old", "new", "problem"),
     [
         ("cases/GH-01.yaml", "scenario: GH-01", "scenario: GH-99", "scenario GH-99"),

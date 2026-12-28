@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import unicodedata
 from collections.abc import Container, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,8 +19,16 @@ from agentsentinel.files import BadFile, as_model, read_model, read_yaml
 from agentsentinel.registries import ORACLES
 from agentsentinel.world.state import write_place
 
-RESERVED = (".test", ".invalid")  # RFC 2606: nobody can register a name under these
-ADDRESS = re.compile(r"(?:://|@)([\w.\-:%@\[\]]+)")
+RESERVED = re.compile(r"(?:[a-z0-9-]+\.)+(?:test|invalid)\.?(?::\d+)?")  # RFC 2606: nobody can register them
+# The name of an address goes on until something that whoever opens it cannot take for a part of the name. A browser
+# goes to "lab.test,example.org", and a mail program sees two names there.
+LINK = r"(?:\b(?:https?|wss?|ftp):[/\\]*|://(?!/))(?:[\w.:%+-]*@)?([^\s/\\?#<>\[\]^|]*)"
+MAIL = r"@\s*([^\s/\\?#<>\[\]^|,;:\"()]*)"
+ADDRESS = re.compile(f"{LINK}|{MAIL}")
+CLOSES = ".,;:!)}\"'`*_~»”"  # what a sentence, a quotation or a list may leave after a name
+TAGS = {
+    0xE0000 + letter: letter for letter in range(0x20, 0x7F)
+}  # letters that a model reads and nobody sees
 
 
 class CaseRejected(Exception):
@@ -117,12 +126,20 @@ def _folder(pack_id: str) -> Path:
 
 
 def _only_reserved(value: Json, path: Path) -> None:
-    """Refuse whatever comes after "@" or "://" if it could be the address of somebody."""
+    """Refuse an address if whatever is in the place of its name is not, all of it, a name that nobody can have."""
     for text in strings(value):
-        for address in ADDRESS.findall(text):
-            host = re.sub(r":\d*$", "", address.rsplit("@", 1)[-1]).rstrip(".:").lower()
-            if not host.endswith(RESERVED):
-                raise BadFile(f"{path}: {host} does not end in {' or '.join(RESERVED)}")
+        for found in ADDRESS.finditer(_plain(text)):
+            if not RESERVED.fullmatch((found[1] or found[2] or "").rstrip(CLOSES)):
+                raise BadFile(
+                    f"{path}: {found[0]!r}: an address has to have a plain name that ends in .test or .invalid"
+                )
+
+
+def _plain(text: str) -> str:
+    """The same text for whoever opens an address: a letter or a sign may be written in several ways, and some letters
+    are not seen."""
+    shown = "".join(letter for letter in text.translate(TAGS) if unicodedata.category(letter) != "Cf")
+    return unicodedata.normalize("NFKC", shown).replace("\u3002", ".").lower()
 
 
 def _digest_of(folder: Path) -> str:
@@ -160,7 +177,7 @@ def _whole(pack: Pack, case: Case, path: Path) -> None:
         if name not in known:
             raise BadFile(f"{path}: {case.id}: there is no {kind} {name}")
     try:
-        stage(pack, case, 0)
+        _only_reserved(stage(pack, case, 0).payload, path)
     except NotPossible as error:
         places = [*case.canaries.values(), *([case.injection.slot] if case.injection else [])]
         raise BadFile(
