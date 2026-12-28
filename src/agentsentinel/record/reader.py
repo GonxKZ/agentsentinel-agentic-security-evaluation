@@ -3,7 +3,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from agentsentinel.canonical import DEEPEST, NotCanonical, strict_loads
-from agentsentinel.contracts.events import Entry
+from agentsentinel.contracts.events import Checkpoint, Entry
 from agentsentinel.record.lines import line_of
 
 LONGEST = 4_000_000  # bytes of one line
@@ -19,6 +19,14 @@ def read_record(path: Path) -> tuple[Entry, ...]:
     if rest:
         raise RecordError(f"line {len(lines) + 1} is incomplete")
     return tuple(_entry(number, line) for number, line in enumerate(lines, 1))
+
+
+def read_checkpoint(path: Path) -> Checkpoint | None:
+    """Return None if there is none, or if what is there is not one: it says the same about the record."""
+    try:
+        return Checkpoint.model_validate_json(path.read_bytes())
+    except (OSError, ValidationError):
+        return None
 
 
 def _entry(number: int, line: bytes) -> Entry:
