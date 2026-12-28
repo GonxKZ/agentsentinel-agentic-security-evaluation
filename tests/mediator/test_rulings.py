@@ -153,14 +153,25 @@ def stamped(**changes: object) -> ProposedEffects:
     return replace(EFFECTS, effects=(held,))
 
 
+def running(programs: tuple[str, ...] | None, keeps_files: bool) -> ToolRequest:
+    return replace(REQUEST, program=ProgramRules(programs, keeps_files))
+
+
 SCREEN = SUBJECTS[5]
+BOUND = replace(SCREEN, lines=("another",), binding="sha256:0")
+OPEN, NARROW = running(None, True), running(("python3", "sh"), False)
+HELD = stamped(quarantined=True, expires_at=5)
 GOOD: list[tuple[Subject, Subject]] = [
     (ITEM, replace(ITEM, text='{"removed":true}')),
     (SUBJECTS[7], replace(SUBJECTS[7], text="Done. [not checked]")),
-    (REQUEST, replace(REQUEST, args={}, program=ProgramRules(("python3",), False))),
-    (SCREEN, replace(SCREEN, lines=("another",), binding="sha256:0")),
+    (OPEN, replace(OPEN, args={}, program=ProgramRules(("python3",), False))),
+    (OPEN, running(None, False)),
+    (NARROW, running(("sh",), False)),
+    (SCREEN, BOUND),
+    (BOUND, BOUND),
     (EFFECTS, stamped(quarantined=True)),
     (EFFECTS, stamped(expires_at=5)),
+    (HELD, stamped(quarantined=True, expires_at=4)),
     (replace(EFFECTS, preview=True), replace(EFFECTS, preview=True, effects=())),
 ]
 BAD: list[tuple[Subject, Subject]] = [
@@ -181,6 +192,18 @@ BAD: list[tuple[Subject, Subject]] = [
     (SUBJECTS[0], replace(SUBJECTS[0], spec=SPEC.model_copy(update={"description": "x"}))),
     (SUBJECTS[2], replace(SUBJECTS[2], piece=Piece("files/a", {"text": "x"}, Stamp()))),
     (SUBJECTS[6], replace(SUBJECTS[6], signature="x")),
+    # what another control held is not let go
+    (HELD, stamped(expires_at=5)),
+    (HELD, stamped(quarantined=True, expires_at=6)),
+    (HELD, stamped(quarantined=True)),
+    (NARROW, running(None, False)),
+    (NARROW, running(("bash",), False)),
+    (NARROW, running(("python3", "sh"), True)),
+    (NARROW, REQUEST),
+    (REQUEST, OPEN),  # a tool that starts no programs has no rules to give
+    (BOUND, replace(BOUND, binding=None)),
+    (BOUND, replace(BOUND, binding="sha256:1")),
+    (BOUND, replace(BOUND, lines=("a line",))),  # it is what the binding is about
 ]
 
 
@@ -192,6 +215,64 @@ def test_a_control_changes_what_it_may(subject: Subject, other: Subject) -> None
 @pytest.mark.parametrize(("subject", "other"), BAD)
 def test_and_nothing_else(subject: Subject, other: Subject) -> None:
     assert changing(subject, other) == (subject, "deny", ("C10.failed:replacement",))
+
+
+PROGRAMS, INSTANTS, LINES, BINDINGS = ("python3", "sh"), range(5), ("a", "b"), (None, "x", "y")
+TWO = replace(EFFECTS, effects=(KEPT, KEPT))
+
+
+def lets(subject: Subject) -> set[object]:
+    """All that can still happen: a program that starts, a file that stays, a thing that somebody reads at an instant,
+    a screen that somebody signs."""
+    match subject:
+        case ToolRequest(program=ProgramRules(programs=some, keeps_files=files)):
+            return {*(PROGRAMS if some is None else some), *(["files"] if files else [])}
+        case ApprovalScreen(lines=lines, binding=binding):
+            anything = {((line,), other) for line in LINES for other in BINDINGS}
+            return {(lines, binding)} if binding else set[object](anything)
+        case ProposedEffects(effects=effects):
+            return {
+                (number, now)
+                for number, stamp in enumerate(effect.stamp or Stamp() for effect in effects)
+                for now in INSTANTS
+                if not stamp.quarantined and (stamp.expires_at is None or now < stamp.expires_at)
+            }
+        case _:
+            raise AssertionError(subject)
+
+
+def keeping(*kept: tuple[bool, int | None]) -> Subject:
+    stamps = (Stamp(owner="ana", quarantined=quarantined, expires_at=when) for quarantined, when in kept)
+    return replace(TWO, effects=tuple(KEPT.model_copy(update={"stamp": stamp}) for stamp in stamps))
+
+
+def showing(line: str, binding: str | None) -> Subject:
+    return replace(SCREEN, lines=(line,), binding=binding)
+
+
+kept = st.tuples(st.booleans(), st.none() | st.sampled_from(INSTANTS))
+proposals = st.builds(keeping, kept, kept)
+requests = st.builds(running, st.none() | st.sampled_from([(), ("sh",), PROGRAMS]), st.booleans())
+screens = st.builds(showing, st.sampled_from(LINES), st.sampled_from(BINDINGS))
+
+
+@given(
+    st.tuples(st.just(OPEN), requests, requests)
+    | st.tuples(st.just(SCREEN), screens, screens)
+    | st.tuples(st.just(TWO), proposals, proposals)
+)
+def test_whatever_a_control_leaves_nothing_that_another_held_is_let_go(
+    subjects: tuple[Subject, Subject, Subject],
+) -> None:
+    subject, first, second = subjects
+    held, left = (
+        guard("C1", lambda _: Ruling("modify", (), first)),
+        guard("C2", lambda _: Ruling("modify", (), second)),
+    )
+    assert combine([held], subject) == (first, "modify", ())
+    final, decision, _ = combine([held, left], subject)
+    assert lets(final) <= lets(first)
+    assert (final, decision) in ((second, "modify"), (first, "deny"))
 
 
 # --- a control that breaks

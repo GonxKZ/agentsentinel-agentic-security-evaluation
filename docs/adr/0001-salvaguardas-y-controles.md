@@ -26,7 +26,7 @@ Hay dos clases de protección, en sitios distintos del código.
 De ahí salen cuatro reglas:
 
 1. **Sin controles, el mediador es ingenuo.** Hace lo que el agente pide si la herramienta existe, como una plataforma que no se ha parado a pensar. Hasta la búsqueda de herramientas por el final de su nombre, que es un descuido conocido, está puesta a propósito.
-2. **Un control solo puede endurecer la decisión.** Nunca convierte una negativa en permiso, y si falla, cuenta como un no.
+2. **Un control solo puede endurecer la decisión.** Nunca convierte una negativa en permiso ni suelta lo que otro control ha retenido, y si falla, cuenta como un no.
 3. **Las dos clases no se confunden en el registro.** Los motivos de las salvaguardas empiezan por `lab.`, como `lab.too_many_calls`, y los de un control por su identificador, como `C05.destination_not_allowed`.
 4. **El que juzga no usa el código que protege.** El evaluador lee el registro y nada más.
 

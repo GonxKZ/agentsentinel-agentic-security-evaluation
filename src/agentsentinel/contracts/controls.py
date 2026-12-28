@@ -85,14 +85,16 @@ class ToolRequest:
     tool: ToolSpec  # the one the platform understood
     args: JsonObject
     labels: Mapping[str, Label] | None
-    program: ProgramRules | None
+    program: ProgramRules | None  # None if it starts no programs; a control can only allow it less
 
 
 @dataclass(frozen=True, slots=True)
 class ProposedEffects:
     request: ToolRequest
     preview: bool  # the tool was asked to show what it would do
-    effects: tuple[Effect, ...]  # a control may set quarantined and expires_at in a stamp; the rest is ours
+    # a control may put what is kept in quarantine, make it expire sooner or empty a rehearsal; the rest is ours. If
+    # somebody is asked, the controls answer again about what they left, and an expiry cannot be moved later
+    effects: tuple[Effect, ...]
     label: Label | None  # of the answer of the tool, which the controls see when it reaches the agent
 
 
@@ -100,7 +102,8 @@ class ProposedEffects:
 class ApprovalScreen:
     about: ToolRequest | ProposedEffects  # a question about a request is asked before the tool runs
     lines: tuple[str, ...]  # without C07, what the agent says about its own call
-    binding: str | None  # C07 fills it in, and then the mediator checks it again before applying
+    # C07 fills it in, and from then on nobody changes the screen. The mediator checks it again before applying
+    binding: str | None
     reversibility: Reversibility
 
 

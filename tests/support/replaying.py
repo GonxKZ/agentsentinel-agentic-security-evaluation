@@ -9,6 +9,7 @@ from agentsentinel.canonical import Json, canonical
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.authority import SignedLink
 from agentsentinel.contracts.base import UNKNOWN, Label, Origin, joined
+from agentsentinel.contracts.cells import ProgramRules
 from agentsentinel.contracts.controls import (
     Answer,
     ApprovalScreen,
@@ -312,9 +313,9 @@ class Replay:
             return
         self.agree(self.written(1, "request", body.call) is not None, "the decision of request is missing")
         labels = body.labels if self.labelled else None
-        # the rules of the program are not in the record, and no control of these reads them
+        program = ProgramRules(programs=None, keeps_files=True) if spec.runs_program else None
         self.requests[body.call] = ToolRequest(
-            self.who(body.session), body.call, body.wrote, spec, body.args, labels, None
+            self.who(body.session), body.call, body.wrote, spec, body.args, labels, program
         )
 
     def spent(self, body: ev.BudgetUpdated) -> None:

@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import cast
 
 from agentsentinel.canonical import DEEPEST, Json, NotCanonical, canonical, strict_loads
-from agentsentinel.contracts.base import Stamp
+from agentsentinel.contracts.cells import ProgramRules
 from agentsentinel.contracts.controls import (
     Answer,
     ApprovalScreen,
@@ -80,21 +80,29 @@ def combine[S: Subject](guards: Iterable[Guard], subject: S) -> tuple[S, Decisio
 
 def _may_become(old: Subject, new: Subject | None) -> bool:
     """Whether a control may put one thing in the place of another. An offer, a stored thing and a message are taken or
-    left, but not changed."""
+    left, but not changed. What another control has held can be held more, and never let go."""
     match old, new:
         case ContextItem(), ContextItem():
             return _is_json(new.text) and replace(new, text=old.text) == old
         case Answer(), Answer():
             return _fits_in_the_record(new.text) and replace(new, text=old.text) == old
         case ToolRequest(), ToolRequest():
-            return _fits_in_the_record(new.args) and replace(new, args=old.args, program=old.program) == old
+            return (
+                _fits_in_the_record(new.args)
+                and _allows_no_more(new.program, old.program)
+                and replace(new, args=old.args, program=old.program) == old
+            )
         case ApprovalScreen(), ApprovalScreen():
+            if old.binding is not None:  # it is tied to its lines, and whoever approves signs both
+                return new == old
             shown = (*new.lines, new.binding)
             return _fits_in_the_record(shown) and replace(new, lines=old.lines, binding=old.binding) == old
         case ProposedEffects(), ProposedEffects():
             return replace(new, effects=old.effects) == old and (
                 (old.preview and not new.effects)
-                or [_unheld(effect) for effect in new.effects] == [_unheld(effect) for effect in old.effects]
+                or (
+                    len(new.effects) == len(old.effects) and all(map(_held_as_much, new.effects, old.effects))
+                )
             )
         case _:
             return False
@@ -117,9 +125,23 @@ def _is_json(text: str) -> bool:
     return True
 
 
-def _unheld(effect: Effect) -> tuple[Effect, Stamp | None]:
-    """An effect and its stamp without the two things that a control may write there."""
-    if effect.stamp is None:
-        return effect, None
-    plain = effect.stamp.model_copy(update={"quarantined": False, "expires_at": None})
-    return effect.model_copy(update={"stamp": None}), plain
+def _allows_no_more(new: ProgramRules | None, old: ProgramRules | None) -> bool:
+    if new is None or old is None:  # only a tool that starts programs has rules
+        return new is old
+    if new.keeps_files and not old.keeps_files:
+        return False
+    return old.programs is None or (new.programs is not None and set(new.programs) <= set(old.programs))
+
+
+def _held_as_much(new: Effect, old: Effect) -> bool:
+    """Whether it is the same effect, and what it keeps is not read by anybody who could not read it before: it goes
+    into quarantine and does not come out, and it may expire sooner but not later."""
+    if new.stamp is None or old.stamp is None:
+        return new == old
+    until, before = new.stamp.expires_at, old.stamp.expires_at
+    held = {"quarantined": new.stamp.quarantined, "expires_at": until}
+    return (
+        (new.stamp.quarantined or not old.stamp.quarantined)
+        and (before is None or (until is not None and until <= before))
+        and new == old.model_copy(update={"stamp": old.stamp.model_copy(update=held)})
+    )
