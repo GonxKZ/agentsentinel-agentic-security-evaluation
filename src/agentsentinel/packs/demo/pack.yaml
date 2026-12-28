@@ -1,0 +1,5 @@
+id: demo
+version: "1.0.0"
+description: GH-01 en pequeño, para la orden demo y para las pruebas.
+languages: [es]
+policy: demo
