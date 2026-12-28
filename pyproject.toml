@@ -78,10 +78,7 @@ src = ["src", "tests/support"]
 
 [tool.ruff.lint]
 select = ["B", "BLE", "C4", "E", "F", "I", "PT", "PTH", "RUF", "SIM", "UP", "W"]
+ignore = ["RUF012"]  # our models are pydantic's, which copies the default value of a field for each object
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 120  # for comments and docstrings, which the formatter does not touch
-
-[tool.ruff.lint.per-file-ignores]
-"src/agentsentinel/contracts/*" = ["RUF012"]  # pydantic copies the default value for each object
-"src/agentsentinel/catalogue/matrix.py" = ["RUF012"]
