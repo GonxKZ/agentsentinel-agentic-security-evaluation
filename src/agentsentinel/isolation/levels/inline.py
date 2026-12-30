@@ -52,13 +52,13 @@ class InlineCell:
     def call(
         self, tool: ToolSpec, args: JsonObject, view: JsonObject, program: ProgramRules | None
     ) -> CellAnswer:
-        if self._gone:
+        self._answers = SimpleQueue()
+        if self._gone:  # asked once the queue is there, because from now on kill() leaves its notice in it
             raise CellFailure("gone", "somebody killed the cell")
         if tool.runs_program:
             raise CellFailure("crashed", "this level does not start programs")
         if len(canonical(args)) > self._limits.max_args_bytes:
             raise CellFailure("too_long", "the arguments")
-        self._answers = SimpleQueue()
         Thread(target=_run, args=(_code(tool), args, view, self._answers), daemon=True).start()
         try:
             answer = self._answers.get(timeout=tool.timeout_ms / 1000)

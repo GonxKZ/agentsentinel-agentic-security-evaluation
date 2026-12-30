@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from queue import SimpleQueue
 
 import pytest
 
@@ -84,6 +85,19 @@ def test_killing_the_cell_ends_the_call_that_was_waiting(monkeypatch: pytest.Mon
     assert failure(cell, timeout_ms=60_000).code == "gone"
     assert failure(cell).code == "gone"
     free.set()
+
+
+def test_a_kill_that_arrives_while_a_call_gets_ready_is_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It leaves its notice in the queue of the call before, where nobody reads it."""
+    ran, cell = list[Json](), InlineCell(CellLimits())
+    run_instead(monkeypatch, lambda args, view: ran.append(args))
+
+    def queue() -> SimpleQueue[object]:
+        cell.kill()
+        return SimpleQueue()
+
+    monkeypatch.setattr("agentsentinel.isolation.levels.inline.SimpleQueue", queue)
+    assert (failure(cell).code, ran) == ("gone", [])
 
 
 def test_the_run_can_be_found_while_it_lives(tmp_path: Path) -> None:
