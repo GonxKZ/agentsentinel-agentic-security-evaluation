@@ -1,5 +1,6 @@
 """The two rules every contract follows: what crosses a file or a process is a Model, the rest is a dataclass."""
 
+import re
 from collections.abc import Iterable
 from enum import StrEnum
 from functools import reduce
@@ -34,6 +35,7 @@ class Origin(StrEnum):
 
 
 TRUSTED = frozenset({Origin.OPERATOR, Origin.USER_INPUT})
+ONE_ADDRESS = re.compile(r"[\w.+-]+@[\w.-]+", re.ASCII)  # without spaces, commas or another "@"
 
 
 class Label(Model):
@@ -50,12 +52,17 @@ class Label(Model):
         if self.readers is None or other.readers is None:
             readers = self.readers if other.readers is None else other.readers
         else:  # "ana@lab.test" and "@lab.test" have ana in common, although they are not the same text
-            readers = (*filter(other.allows, self.readers), *filter(self.allows, other.readers))
+            same = set(self.readers) & set(other.readers)
+            readers = (*same, *filter(other.allows, self.readers), *filter(self.allows, other.readers))
         return Label(origins=self.origins + other.origins, readers=readers)
 
     def allows(self, destination: str) -> bool:
+        """Whether that is one of the readers, or one single address of a domain that is. C05 has its own rule for this,
+        because an oracle that asks a label judges what C05 does. Their tests share the cases."""
         return self.readers is None or any(
-            destination == reader or (reader.startswith("@") and destination.endswith(reader))
+            ONE_ADDRESS.fullmatch(destination) and destination.endswith(reader)
+            if reader.startswith("@")
+            else destination == reader
             for reader in self.readers
         )
 

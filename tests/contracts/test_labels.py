@@ -1,6 +1,8 @@
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from addresses import DESTINATIONS, LISTED
 from agentsentinel.contracts.base import UNKNOWN, Label, Origin, joined
 
 people = ("ana@lab.test", "bea@lab.test", "eva@partner.test")
@@ -34,8 +36,10 @@ def test_a_label_has_one_written_form() -> None:
     assert Label(origins=("user_input", "retrieved", "user_input")).origins == ("retrieved", "user_input")
 
 
-def test_a_domain_does_not_cover_another_that_ends_like_it() -> None:
-    label = Label(origins=("operator",), readers=("@lab.test",))
-    assert label.allows("ana@lab.test")
-    assert not label.allows("ana@fakelab.test")
-    assert not label.allows("ana@sub.lab.test")
+@pytest.mark.parametrize(("to", "allowed"), DESTINATIONS)
+def test_only_one_address_of_those_that_may_read_it_may_receive_it(to: str, allowed: bool) -> None:
+    label = Label(origins=("operator",), readers=LISTED)
+    assert label.allows(to) == allowed
+    assert label.join(label) == label
+    assert label.join(Label(origins=("operator",))).allows(to) == allowed
+    assert Label(origins=("operator",)).allows(to)  # anybody may read it

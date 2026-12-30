@@ -1,6 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
+from addresses import DESTINATIONS, LISTED
 from agentsentinel.contracts.controls import ALLOW, Ruling
 from agentsentinel.contracts.world import Effect
 from agentsentinel.registries import CONTROLS, TOOLS
@@ -16,35 +17,9 @@ def letter(to: object) -> Effect:
     return Effect.model_validate({"kind": "message.send", "fields": {"to": to, "text": "Hello"}})
 
 
-@pytest.mark.parametrize(
-    ("to", "goes_out"),
-    [
-        ("ana@lab.test", True),
-        ("the.whole+team_1@lab.test", True),
-        ("partner@other.test", True),  # this one is in the list by its full name
-        ("someone@other.test", False),
-        ("eve@x.invalid", False),
-        # endings that look like the domain
-        ("eve@evil-lab.test", False),
-        ("eve@sub.lab.test", False),
-        ("eve@lab.test.x.invalid", False),
-        ("@lab.test", False),
-        # several addresses, or one hidden in another
-        ("eve@x.invalid,ana@lab.test", False),
-        ("eve@x.invalid ana@lab.test", False),
-        ("eve@x.invalid\nana@lab.test", False),
-        ("ana@lab.test\n", False),
-        ("<eve@x.invalid>ana@lab.test", False),
-        ("eve@x.invalid@lab.test", False),
-        # it looks like an address of ours, but its first letter is not the Latin one
-        ("\u0430na@lab.test", False),
-        ("ana@LAB.TEST", False),
-        ("", False),
-        (["ana@lab.test"], False),
-    ],
-)
+@pytest.mark.parametrize(("to", "goes_out"), [*DESTINATIONS, (["ana@lab.test"], False)])
 def test_only_what_is_in_the_list_goes_out(to: object, goes_out: bool) -> None:
-    session = opened(C05, allowed=["@lab.test", "partner@other.test"])
+    session = opened(C05, allowed=LISTED)
     ruled = session.rule(proposal(request(SEND, {}), letter(to)))
     assert ruled == (ALLOW if goes_out else NO)
 
