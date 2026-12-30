@@ -5,6 +5,7 @@ from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.approvals import ApprovalDocument, SignedApproval
 from agentsentinel.contracts.controls import ApprovalScreen, ProposedEffects, ToolRequest
 from agentsentinel.contracts.world import Reversibility
+from agentsentinel.mediator.limits import STOPPED
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.signing import is_signed
@@ -24,6 +25,9 @@ class Approvals:
         call = (about if isinstance(about, ToolRequest) else about.request).call
         screen = ApprovalScreen(about, (line,), None, self._worst(about))
         screen, decision, _ = run.judge("screen", live, call, screen)
+        if run.ended and decision != "deny":
+            run.refuse("screen", live, call, STOPPED)
+            return False
         if decision == "deny":
             return False
         self.asked += 1
@@ -44,7 +48,7 @@ class Approvals:
             expires=document.expires,
         )
         run.write(question)
-        signed = run.approver.decide(screen.lines, document)
+        signed = None if run.ended else run.approver.decide(screen.lines, document)
         run.tick()
         problem = self._problem(document, signed)
         accept = signed is not None and problem is None and signed.document.accept

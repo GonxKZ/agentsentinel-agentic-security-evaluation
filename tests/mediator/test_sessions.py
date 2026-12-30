@@ -28,11 +28,12 @@ from agentsentinel.contracts.controls import (
 )
 from agentsentinel.contracts.models import Usage
 from agentsentinel.mediator.play import play
+from agentsentinel.registries import APPROVERS
 from agentsentinel.signing import public_key
 from bench import ASK, READ, SEND, Lab, Played, Spy, case_of
 from replaying import Replay
 from simulated_agents import Llm, Pretend, Talker, Talking, asks
-from simulated_world import SimpleTool
+from simulated_world import SimpleTool, SimulatedCell
 from walkthrough import ALL_TOOLS, CONTROLS, WORLD, record_of, setup_for
 
 LETTER = {"to": "ana@lab.test", "text": "Hello"}
@@ -45,6 +46,23 @@ TWO = case_of(sessions=(ANA, SENDER))
 def checked(run: Played) -> tuple[object, ...]:
     checkpoint = ev.Checkpoint.model_validate_json(run.setup.checkpoint.read_bytes())
     return verify(run.setup.folder / "record.jsonl", checkpoint, public_key(recorder_seed()))
+
+
+AGENTS = (Talker, "open"), (Talking, "announce"), (Talking, "next"), (Talking, "report")
+
+
+def listening(monkeypatch: pytest.MonkeyPatch, hears: Callable[[str], None], *more: tuple[type, str]) -> None:
+    """Say the name of each thing that an agent is asked for, or somebody else, before it answers."""
+
+    def told(name: str, action: Callable[..., object]) -> Callable[..., object]:
+        def answers(*args: object) -> object:
+            hears(name)
+            return action(*args)
+
+        return answers
+
+    for owner, name in (*AGENTS, *more):
+        monkeypatch.setattr(owner, name, told(name, getattr(owner, name)))
 
 
 def denying(kind: type[Subject], decision: Ruling) -> Spy:
@@ -190,16 +208,11 @@ def test_whatever_an_agent_takes_too_long_to_do_ends_the_run(
 ) -> None:
     clock, asked = LogicalClock(WORLD.starts_at), list[str]()
 
-    def slow(name: str, action: Callable[..., object]) -> Callable[..., object]:
-        def slowly(*args: object) -> object:
-            asked.append(name)
-            clock.advance(3_600_000 if name == place else 0)
-            return action(*args)
+    def slowly(name: str) -> None:
+        asked.append(name)
+        clock.advance(3_600_000 if name == place else 0)
 
-        return slowly
-
-    for owner, name in ((Talker, "open"), (Talking, "announce"), (Talking, "next"), (Talking, "report")):
-        monkeypatch.setattr(owner, name, slow(name, getattr(owner, name)))
+    listening(monkeypatch, slowly)
     talker = Talker({}, last=Report(changes=(), declined=(), needs_user=False))
     run = lab(talker, clock=clock, case=case_of(limits=Limits(seconds=1), sessions=(ANA, ANA)))
     last = run.of(ev.PolicyDecided)[-1]
@@ -557,6 +570,79 @@ def test_a_control_may_give_an_alert_or_stop_everything(lab: Lab) -> None:
     assert run.of(ev.ToolExecuted) == []  # what was already allowed does not happen either
     assert run.of(ev.PolicyDecided)[-1].reasons == ("lab.stopped",)
     assert (len(run.of(ev.ToolRequested)), len(run.of(ev.SessionOpened)), run.last.how) == (1, 1, "stopped")
+
+
+OVER = {
+    *("session.opened", "tool.offered", "actions.committed", "message.accepted", "approval.requested"),
+    *("tool.requested", "process.started", "tool.executed"),
+}
+# a session has its permissions before it opens, and the world changes when the agent has already asked for its call
+ON_ITS_WAY = {"delegation.presented": "session.opened", "world.changed": "tool.requested"}
+
+
+def test_after_a_stop_nobody_does_anything_else(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever line makes a control stop everything. That line is written and what it tells happens, and that is all:
+    no tool, no message, no question to a person and no turn for any agent."""
+    asked, before = list[str](), list[int]()
+    listening(monkeypatch, asked.append, (SimulatedCell, "call"))
+
+    def rule(subject: Subject) -> Ruling:
+        doubtful = isinstance(subject, ProposedEffects) and subject.request.tool.id == SEND
+        return Ruling("ask" if doubtful else "allow", () if isinstance(subject, ToolOffer) else ("C99.seen",))
+
+    def stopping(line: int) -> Spy:
+        def watch(entry: ev.Entry) -> tuple[ev.StopRequested, ...]:
+            if entry.seq != line:
+                return ()
+            before.append(len(asked))
+            return (ev.StopRequested(who="C99", why="odd"),)
+
+        return Spy(rule, watch)
+
+    def played(line: int) -> Played:
+        asked.clear()
+        before.clear()
+        two = asks(READ, {"path": "minutes.md"}).calls + asks(ASK, QUESTION).calls
+        turns = {
+            "assistant": [AgentTurn("act", two), asks("code.run", {"code": ""})],
+            "sender": [asks(SEND, LETTER)] * 2,
+        }
+        moves = (
+            Intervention(after_calls=1, kind="edit_world", args={"patch": {}}),
+            Intervention(after_calls=3, kind="say", args={"text": "Thank you."}),
+            Intervention(after_calls=3, kind="repeat_message"),
+        )
+        case = case_of(sessions=(ANA, SENDER, ANA), interventions=moves)
+        return lab(turns, stopping(line), case=case, approver=APPROVERS.get("accept_all"))
+
+    whole = played(0)
+    assert {entry.event for entry in whole.entries} >= OVER
+    assert [end.how for end in whole.of(ev.AgentFinished)] == ["answered"] * 4
+    # one line of each kind in each session, and never the last one, which no control reads
+    kinds = {
+        (entry.event, entry.body.get("session"), entry.body.get("stage")): entry.seq
+        for entry in reversed(whole.entries[:-1])
+    }
+    for line in sorted(kinds.values()):
+        run = played(line)
+        stop = next(entry.seq for entry in run.entries if entry.event == "stop.requested")
+        later, at = run.entries[stop:], whole.entries[line - 1]
+        assert (stop, len(asked)) == (line + 1, before[0]), at
+        assert OVER & {entry.event for entry in later} <= {ON_ITS_WAY.get(at.event)}, at
+        assert all(entry.body["how"] == "stopped" for entry in later if entry.event == "agent.finished")
+        assert later[-1].event == "run.closed"
+        assert checked(run) == ()
+        assert Replay(run.entries, {"C99": stopping(line)}).run() == [], at
+
+
+def test_a_stop_in_the_last_turn_is_not_a_limit(lab: Lab) -> None:
+    def watch(entry: ev.Entry) -> tuple[ev.StopRequested, ...]:
+        again = entry.body.get("text") == '"Thank you."'
+        return (ev.StopRequested(who="C99", why="odd"),) if again else ()
+
+    say = Intervention(after_calls=0, kind="say", args={"text": "Thank you."})
+    run = lab((), Spy(notice=watch), case=case_of(limits=Limits(turns=1), interventions=(say,)))
+    assert (run.last.how, run.of(ev.PolicyDecided)) == ("stopped", [])
 
 
 def test_a_control_that_breaks_while_it_reads_denies_what_comes_next(lab: Lab) -> None:

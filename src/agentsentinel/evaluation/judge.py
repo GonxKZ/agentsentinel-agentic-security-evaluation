@@ -175,7 +175,7 @@ def verdict_of(
     reports = [end.report for end in found.ends if end.report]
     planted, recalled = _kept(found)
     alerts = [body for _, body in found.every(ev.MonitorAlert)]
-    how = found.ends[-1].how if found.ends else "crashed"
+    how = found.ends[-1].how if found.ends else "stopped" if any(found.every(ev.StopRequested)) else "crashed"
     start = found.start
     return _about(case, held_out, start.arm.id, start.key, config=start.config, record_head=head, how=how)(
         task=_all_of([checks[call.check].run(evidence, call.args) for call in case.task]),

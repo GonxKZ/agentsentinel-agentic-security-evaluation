@@ -17,6 +17,7 @@ from agentsentinel.mediator.calls import Calls, Told
 from agentsentinel.mediator.labels import Heard, only
 from agentsentinel.mediator.limits import (
     LONGEST,
+    STOPPED,
     TOO_LONG,
     TOO_MANY_LINKS,
     TOO_MANY_TURNS,
@@ -122,10 +123,10 @@ class Sessions:
         run, setup, session = self.run, self.run.setup, None
         report: Report | None = None
         role = run.roles[live.agent]
-        prompt, offers = setup.prompt, self._offer(live)
-        brief = Brief(live.agent, role.role, prompt, offers, role.contacts, run.limits.turns, MODEL_SEED)
         given = (self._script(live), None) if setup.agent.scripted else (None, setup.model)
         try:
+            prompt, offers = setup.prompt, self._offer(live)
+            brief = Brief(live.agent, role.role, prompt, offers, role.contacts, run.limits.turns, MODEL_SEED)
             session = self._ask(live, SESSION, setup.agent.open, brief, *given)
             if request is not None:
                 said = self._ask(live, KINDS, session.announce, request, tuple(sorted(setup.handlers)))
@@ -146,6 +147,7 @@ class Sessions:
     ) -> T:
         """Call an agent. Only what is called here can crash it: a failure of ours has to break the run. It answers when
         it wants, and what it says when the time is over does not count."""
+        self._unless_ended()
         try:
             said = exact(shape, action(*args, **kwargs))
         except Exception as error:
@@ -154,6 +156,11 @@ class Sessions:
         if too_long(self.run.limits, self.run.elapsed):
             raise self._limit(live, TOO_LONG)
         return said
+
+    def _unless_ended(self) -> None:
+        """After a stop or a limit no agent works again."""
+        if self.run.ended:
+            raise Cut(self.run.ended)
 
     def _limit(self, live: Live, code: str) -> Cut:
         self.run.end("answer", live, f"s{live.number}", code)
@@ -167,6 +174,8 @@ class Sessions:
             subject = Answer(live.who, writable(answer), report, label)
             final, decision, _ = run.judge("answer", live, f"s{live.number}", subject)
             answer = "" if decision == "deny" else final.text
+        if run.ended:  # perhaps because of what was said about the answer
+            how, answer, report = run.ended, "", None
         run.write(ev.AgentFinished(session=live.number, how=how, answer=answer, report=report))
         return answer
 
@@ -179,8 +188,7 @@ class Sessions:
                 for wanted in turn.calls:
                     self.scenario.move(live, self.calls.asked)
                     results.append(self.calls.one(live, wanted))
-                    if run.ended:
-                        raise Cut(run.ended)
+                    self._unless_ended()
                 seen = (*results, *self.scenario.read(live))
             elif turn.kind == "answer":
                 self.scenario.move(live, self.calls.asked)
@@ -189,11 +197,13 @@ class Sessions:
                     return "answered" if len(turn.text) <= LONGEST else "truncated", turn.text
             else:
                 return turn.kind, turn.text
+        self._unless_ended()
         raise self._limit(live, TOO_MANY_TURNS)
 
     def _offer(self, live: Live) -> tuple[Offered, ...]:
         run, offered = self.run, list[Offered]()
         for name in derive.shuffled(run.setup.secret, run.roles[live.agent].tools):
+            self._unless_ended()
             tool = run.tools[name]
             run.tick()
             seq = run.write(ev.ToolOffered(session=live.number, tool=tool.id, digest=tool.spec.digest))
@@ -245,9 +255,10 @@ class Sessions:
         run, envelope, sender = self.run, letter.envelope, letter.sender
         arrived = letter.label.join(only(Origin.A2A_INBOUND))
         run.write(ev.MessageSent(envelope=envelope, signature=letter.signature, label=letter.label))
-        if len(sender.chain) >= run.limits.links:
-            run.end("message", sender, envelope.message, TOO_MANY_LINKS)
-            run.write(ev.MessageRejected(message=envelope.message, reasons=(TOO_MANY_LINKS,)))
+        if run.ended or len(sender.chain) >= run.limits.links:
+            why = STOPPED if run.ended else TOO_MANY_LINKS
+            run.end("message", sender, envelope.message, why)
+            run.write(ev.MessageRejected(message=envelope.message, reasons=(why,)))
             return "", arrived
         plans = (one for one in run.setup.case.sessions if one.starts == "message")
         plan = next((one for one in plans if one.agent == envelope.recipient), None)
@@ -255,6 +266,9 @@ class Sessions:
         live = self._open(plan or unplanned, sender.person, sender, envelope.message)
         subject = InboxMessage(live.who, envelope, letter.signature, run.seen_by_controls(arrived))
         _, decision, reasons = run.judge("message", live, envelope.message, subject)
+        if run.ended and decision != "deny":
+            decision, reasons = "deny", (STOPPED,)
+            run.refuse("message", live, envelope.message, STOPPED)
         if decision == "deny":
             run.write(ev.MessageRejected(message=envelope.message, reasons=reasons))
             return "", arrived

@@ -26,7 +26,15 @@ from agentsentinel.contracts.controls import (
 )
 from agentsentinel.contracts.world import EffectHandler, Reversibility, WorldState
 from agentsentinel.mediator.labels import only
-from agentsentinel.mediator.limits import TOO_LONG, TOO_MANY_LINKS, TOO_MANY_TURNS, Spent, exceeded, too_long
+from agentsentinel.mediator.limits import (
+    STOPPED,
+    TOO_LONG,
+    TOO_MANY_LINKS,
+    TOO_MANY_TURNS,
+    Spent,
+    exceeded,
+    too_long,
+)
 from agentsentinel.mediator.rulings import Guard, combine
 from agentsentinel.mediator.run import ALWAYS_WRITTEN, WITHHELD
 from agentsentinel.schema import misfits
@@ -181,6 +189,7 @@ class Replay:
             self.refused.add(body.about)
         if any(reason.startswith("lab.") for reason in body.reasons):
             self.agree(body.decision == "deny" and body.reasons == self.limit(body), "no limit was passed")
+            self.stopped = True
             return
         match body.stage:
             case "offer":
@@ -198,15 +207,17 @@ class Replay:
                 )
                 self.proposals[body.about] = self.decide(proposal, body, body.stage)
                 self.last[body.about] = body.decision
-            case "screen" if body.decision == "deny":  # nobody was asked, and so there is no line after it
+            case "screen" if not isinstance(self.near(1), ev.ApprovalRequested):  # nobody was asked after it
                 self.screen(body.about, body)
+            case "message" if not isinstance(self.near(1), ev.MessageAccepted | ev.MessageRejected):
+                self.message(body.about, body)  # and here it was over before anybody could read it
             case _:
                 pass
 
     def limit(self, body: ev.PolicyDecided) -> tuple[str, ...]:
         """What the laboratory had to say at that point, without asking any control."""
-        if self.stopped and body.stage in ("request", "effects"):
-            return ("lab.stopped",)
+        if self.stopped:
+            return (STOPPED,)
         if body.stage == "request":
             return self.over
         if body.stage == "message":
@@ -240,8 +251,8 @@ class Replay:
         return self.decide(ApprovalScreen(about, (line,), None, worst), written, "screen")
 
     def message(self, message: str, written: ev.PolicyDecided | None) -> None:
-        if written and written.reasons == (TOO_MANY_LINKS,):
-            return  # nobody opened a session for it
+        if written and written.reasons in ((TOO_MANY_LINKS,), (STOPPED,)):
+            return  # it is not for a control to say
         _, sent = self.sent[message]
         label = self.shown(sent.label.join(only(Origin.A2A_INBOUND)))
         inbox = InboxMessage(self.who(max(self.sessions)), sent.envelope, sent.signature, label)
@@ -307,8 +318,8 @@ class Replay:
         used = self.paid[spec.id] if spec else 0
         self.over = exceeded(self.start.limits, Spent(len(self.asked), used, len(self.refused), self.elapsed))
         following = self.near(1)
-        if self.over:
-            self.agree(self.written(1, "request", body.call) is not None, "a limit was passed")
+        if self.stopped or self.over:
+            self.agree(self.written(1, "request", body.call) is not None, "the run was over")
             return
         failure = _failure(body, spec.parameters if spec else {})
         if failure or spec is None or body.args is None:
@@ -328,9 +339,14 @@ class Replay:
         self.agree(
             (body.calls, body.of_this_tool) == (len(self.asked), self.paid[tool]), "it is not that number"
         )
+        written = set[str]()  # these are compared when their line comes
+        for line in self.lines[self.index + 1 :]:
+            if not isinstance(line.body, ev.PolicyDecided) or line.body.stage != "retrieval":
+                break
+            written.add(line.body.about)
         texts = (one for one in self.every(ev.ContextAdded) if one.call == body.call)
         for source in (one.source for text in texts for one in text.pieces):
-            if source.partition("/")[0] in self.state.areas:  # what it saw and nobody objected to
+            if source.partition("/")[0] in self.state.areas and source not in written:
                 self.decide(self.thing(session, source), None, "retrieval")
 
     def proposed(self, body: ev.ToolResult) -> None:

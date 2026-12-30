@@ -1,7 +1,7 @@
 """Whose yes counts, for what and until when. Without any of these rules a call would run that nobody has accepted."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -113,6 +113,21 @@ def test_a_yes_that_comes_too_late_is_a_no(lab: Lab, waited: int, problem: str |
     (resolved,) = run.of(ev.ApprovalResolved)
     assert (resolved.accept, resolved.problem) == (problem is None, problem)
     assert len(run.of(ev.ToolExecuted)) == (problem is None)
+
+
+def test_after_a_stop_nobody_is_asked(lab: Lab) -> None:
+    asked = list[ApprovalDocument]()
+
+    def answers(seed: bytes, document: ApprovalDocument) -> SignedApproval:
+        asked.append(document)
+        return signed(seed, document)
+
+    def stop(entry: ev.Entry) -> tuple[ev.StopRequested, ...]:
+        return (ev.StopRequested(who="C99", why="odd"),) if entry.event == "approval.requested" else ()
+
+    run = lab([LETTER], replace(asking(ToolRequest), notice=stop), approver=Somebody(answers))
+    (resolved,) = run.of(ev.ApprovalResolved)
+    assert (asked, resolved.accept, resolved.problem) == ([], False, "nobody_answered")
 
 
 def worst_shown(run: Played) -> str:

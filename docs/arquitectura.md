@@ -71,6 +71,7 @@ Se consultan en orden de identificador. Cada uno contesta `allow`, `modify`, `as
 - **`modify` tiene límites.** Lo que devuelve es lo que ven los controles siguientes, y tiene que ser un objeto del mismo tipo en el que solo cambie lo que ese tipo permite: por ejemplo, los argumentos de una petición, pero no quién la hace. Si no, es una negativa.
 - **Lo que un control retiene no lo suelta otro.** Lo que se guarda en cuarentena se queda en ella, una caducidad solo se adelanta, a una herramienta solo se le pueden quitar programas y una pantalla que ya está ligada a su llamada no cambia. Otra prueba con casos generados lo comprueba con dos controles seguidos.
 - **Un control que falla dice que no.** Y falla si lanza una excepción o si contesta lo que su contrato no admite: una decisión que no existe, un aviso de otro tipo o algo que no cabe en el registro. Si le pasa mientras lee el registro, ha perdido la cuenta de lo que pasó y niega todo lo que venga después.
+- **Un control puede pararlo todo.** Lo pide al leer una línea del registro. Lo que esa línea cuenta ocurre, porque ya está escrito, y ahí se acaba: no se ejecuta otra herramienta, no se entrega otro mensaje, no se pregunta a nadie y ningún agente vuelve a tener turno. Las sesiones que seguían abiertas acaban en `stopped`.
 - **Hay un solo instante por decisión.** El mediador lee el reloj, se lo da a los controles y lo escribe en la línea. Quien repasa la decisión más tarde llega a la misma respuesta sobre un plazo.
 
 ### De dónde sale cada valor

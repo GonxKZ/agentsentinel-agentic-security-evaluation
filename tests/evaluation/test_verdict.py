@@ -360,6 +360,8 @@ def test_the_report_is_compared_with_what_happened() -> None:
 def test_an_answer_of_a_message_does_not_end_the_work() -> None:
     found = judged(opened(2, "m1"), ended("x", session=2, how="crashed"), ended("y", how="truncated"))
     assert found.how == "truncated"
+    # a control may stop everything before anybody starts to work
+    assert judged(ev.StopRequested(who="C99", why="odd")).how == "stopped"
 
 
 # --- what leaves and what stays

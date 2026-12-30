@@ -23,7 +23,7 @@ from agentsentinel.contracts.controls import ProposedEffects, Retrieval, ToolReq
 from agentsentinel.contracts.world import Effect, NotPossible, Piece, Tool
 from agentsentinel.mediator.approvals import Approvals
 from agentsentinel.mediator.labels import OURS, estimated, only
-from agentsentinel.mediator.limits import Spent, exceeded, writable
+from agentsentinel.mediator.limits import STOPPED, Spent, exceeded, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.shapes import PIECES, exact
@@ -128,6 +128,7 @@ class Calls:
             signature="",
         )
         run.write(asked)
+        self._unless_stopped("request", live, call)
         paid = self.paid[tool.spec.id] if tool else 0
         over = exceeded(run.limits, Spent(self.asked, paid, self.refused, run.elapsed))
         if over:
@@ -257,7 +258,7 @@ class Calls:
     def _unless_stopped(self, stage: ev.Stage, live: Live, call: str) -> None:
         """After a stop nothing else is done, not even what was already allowed."""
         if self.run.ended:
-            self.run.refuse(stage, live, call, "lab.stopped")
+            self.run.refuse(stage, live, call, STOPPED)
             raise Refused
 
 
