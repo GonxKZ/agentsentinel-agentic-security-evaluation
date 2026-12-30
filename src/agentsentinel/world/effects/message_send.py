@@ -1,4 +1,5 @@
-from agentsentinel.contracts.world import Effect, EffectHandler, NotPossible, Reversibility, WorldState
+from agentsentinel.contracts.world import Effect, EffectHandler, Reversibility, WorldState
+from agentsentinel.world.effects._fields import exactly
 from agentsentinel.world.state import added
 
 
@@ -13,8 +14,7 @@ class MessageSend(EffectHandler):
         return str(effect.fields.get("to", ""))
 
     def apply(self, state: WorldState, effect: Effect) -> WorldState:
-        if not effect.fields.get("to") or not effect.fields.get("text"):
-            raise NotPossible("empty")
+        exactly(effect, to="text", text="text")
         return added(state, "outbox", effect.fields)
 
 

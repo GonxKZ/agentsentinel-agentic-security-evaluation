@@ -1,0 +1,4 @@
+# Three agents are enough for one that receives, one that does and one that checks. The orchestrator can tell the other
+# ten something, once.
+depth: 3
+copies: 10

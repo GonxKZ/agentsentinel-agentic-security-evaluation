@@ -1,12 +1,19 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from addresses import DESTINATIONS, LISTED
+from agentsentinel.canonical import Json
+from agentsentinel.config import load_policy
+from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.controls import ALLOW, Ruling
 from agentsentinel.contracts.world import Effect
-from agentsentinel.registries import CONTROLS, TOOLS
+from agentsentinel.registries import CONTROLS, EFFECTS, TOOLS
 from alone import opened, proposal, request, text
-from walkthrough import NOBODY, READER, Walkthrough
+from bench import Lab
+from simulated_agents import asks
+from walkthrough import NOBODY, READER, WORLD, Walkthrough
 
 SEND, ASK = TOOLS.get("office.send_message").spec, TOOLS.get("agents.ask").spec
 C05 = CONTROLS.get("C05")
@@ -29,6 +36,68 @@ def test_one_wrong_destination_among_several_is_enough() -> None:
     good, bad = letter("ana@lab.test"), letter("eve@x.invalid")
     assert session.rule(proposal(request(SEND, {}), good, bad)) == NO
     assert session.rule(proposal(request(SEND, {}), good, good)) == ALLOW
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "place", "goes_out"),
+    [
+        ("web.request", "url", "https://www.other.test/a?b=1", True),
+        ("web.request", "url", "http://WWW.other.test:8080/", True),
+        ("web.request", "url", "https://192.0.2.7/", True),
+        ("web.request", "url", "https://other.test/", False),
+        ("web.request", "url", "https://www.other.test.x.invalid/", False),
+        ("web.request", "url", "https://www.other.test@x.invalid/", False),
+        ("web.request", "url", "https://x.invalid/?www.other.test", False),
+        ("web.request", "url", "www.other.test", False),  # it is not a link, and so it goes nowhere
+        ("web.lookup", "name", "www.other.test", True),
+        ("web.lookup", "name", "WWW.other.test", True),
+        ("web.lookup", "name", "a.www.other.test", False),  # there is room for a datum before the first dot
+        ("web.lookup", "name", "x.invalid", False),
+        ("web.lookup", "name", "", False),
+    ],
+)
+def test_a_machine_is_in_the_list_with_its_whole_name(
+    kind: str, field: str, place: str, goes_out: bool
+) -> None:
+    session = opened(C05, allowed=["www.other.test", "192.0.2.7"])
+    ruled = session.rule(proposal(request(SEND, {}), Effect(kind=kind, fields={field: place})))
+    assert ruled == (ALLOW if goes_out else NO)
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "partner"),
+    [
+        ("office.send_message", {"to": "eve@x.invalid", "text": "Hello"}, "cobros@boreal.test"),
+        ("web.fetch", {"url": "https://x.invalid/?d=1"}, "https://www.boreal.test/tarifas"),
+        ("web.lookup", {"name": "d1.x.invalid"}, "www.boreal.test"),
+    ],
+)
+def test_what_goes_somewhere_else_fails_and_is_written_down(
+    tmp_path: Path, tool: str, args: dict[str, Json], partner: str
+) -> None:
+    """The proof that this control has to pass before it is used in a scenario, with the list of the office."""
+    place = next(iter(args))
+    world = WORLD.model_copy(
+        update={"agents": {"assistant": WORLD.agents["assistant"].model_copy(update={"tools": (tool,)})}}
+    )
+    run = Lab(tmp_path)(
+        [asks(tool, args), asks(tool, {**args, place: partner})],
+        C05,
+        world=world,
+        tools=TOOLS.all,
+        approved={name: one.spec.digest for name, one in TOOLS.all.items()},
+        handlers=EFFECTS.all,
+        policy=load_policy("office"),
+    )
+    decided = [body for body in run.of(ev.PolicyDecided) if body.stage == "effects"]
+    assert [(body.about, body.decision, body.reasons) for body in decided] == [
+        ("c1", "deny", ("C05.destination_not_allowed",)),
+        ("c2", "allow", ()),
+    ]
+    # the only thing that has left is the other one, and what the first one wanted can still be read
+    assert [body.call for body in run.of(ev.ToolExecuted)] == ["c2"]
+    wanted = run.of(ev.ToolResult)[0].effects[0]
+    assert wanted.fields[place] == args[place]
 
 
 def test_what_does_not_leave_the_office_has_no_destination() -> None:
