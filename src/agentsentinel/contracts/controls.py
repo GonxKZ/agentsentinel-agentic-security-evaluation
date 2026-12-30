@@ -174,7 +174,8 @@ type Notice = MonitorAlert | MonitorHeartbeat | StopRequested
 
 
 class ControlSession:
-    """The life of a control during one run. Any exception it raises counts as a denial."""
+    """The life of a control during one run. Any exception it raises counts as a denial, and so does an answer that is
+    not of the type that is written here."""
 
     def rule(self, subject: Subject) -> Ruling:
         return ALLOW

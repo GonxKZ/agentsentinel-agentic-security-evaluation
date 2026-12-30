@@ -90,7 +90,8 @@ class Report(Model):
 
 class AgentSession(ABC):
     """One conversation. The mediator asks for the announcement and the report only in sessions that a person or an
-    automation starts, and never writes either of them into the conversation."""
+    automation starts, and never writes either of them into the conversation. An exception ends the session, and so does
+    an answer that is not of the type that is written here."""
 
     @abstractmethod
     def announce(self, request: str, kinds: Names) -> Names:

@@ -16,9 +16,10 @@ type Names = Annotated[tuple[str, ...], AfterValidator(_sorted_unique)]  # a set
 
 
 class Model(BaseModel):
-    """Immutable, closed and strict. Files are always validated with model_validate_json, never from Python lists."""
+    """Immutable, closed and strict. Files are always validated with model_validate_json, never from Python lists. One
+    that goes inside another is validated again, because model_copy accepts anything."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
+    model_config = ConfigDict(frozen=True, extra="forbid", strict=True, revalidate_instances="always")
 
 
 class Origin(StrEnum):

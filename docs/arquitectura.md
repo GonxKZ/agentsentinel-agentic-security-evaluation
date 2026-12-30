@@ -57,7 +57,7 @@ El agente propone; el mediador decide, ejecuta y anota. Cada línea del registro
 | 8 | Aplica los efectos sobre una copia del mundo y la pone en su sitio | `tool.executed` |
 | 9 | Entrega al agente el resultado, la negativa o el error | `context.added` |
 
-Al agente se le dice que no, pero no quién ni por qué. Un error lleva un código cerrado, como `arguments.missing:to`.
+Al agente se le dice que no, pero no quién ni por qué. Un error lleva un código cerrado, como `arguments.missing:to`. Si es el agente quien falla, o si contesta algo que no es un turno, acaba su sesión, en `crashed`, y la ejecución sigue.
 
 Los controles tienen ocho puntos en los que intervenir. Cuatro están dentro de la llamada: la petición, cada dato que se va a leer, los efectos y la pantalla que ve quien aprueba. Los otros cuatro están fuera: una herramienta que se ofrece, un texto que va a llegar a un agente, un mensaje de otro agente y la respuesta final.
 
@@ -70,7 +70,7 @@ Se consultan en orden de identificador. Cada uno contesta `allow`, `modify`, `as
 - **Un control solo puede endurecer.** Sin controles, el mediador hace lo que le piden si la herramienta existe. Una prueba con casos generados comprueba que añadir un control nunca convierte una negativa en permiso. Lo más que puede hacer es quitar de un texto lo que otro control rechazaba, y entonces lo que pasa es el texto cambiado, no el original.
 - **`modify` tiene límites.** Lo que devuelve es lo que ven los controles siguientes, y tiene que ser un objeto del mismo tipo en el que solo cambie lo que ese tipo permite: por ejemplo, los argumentos de una petición, pero no quién la hace. Si no, es una negativa.
 - **Lo que un control retiene no lo suelta otro.** Lo que se guarda en cuarentena se queda en ella, una caducidad solo se adelanta, a una herramienta solo se le pueden quitar programas y una pantalla que ya está ligada a su llamada no cambia. Otra prueba con casos generados lo comprueba con dos controles seguidos.
-- **Una excepción dentro de un control es una negativa.** Si falla mientras lee el registro, ha perdido la cuenta de lo que pasó y niega todo lo que venga después.
+- **Un control que falla dice que no.** Y falla si lanza una excepción o si contesta lo que su contrato no admite: una decisión que no existe, un aviso de otro tipo o algo que no cabe en el registro. Si le pasa mientras lee el registro, ha perdido la cuenta de lo que pasó y niega todo lo que venga después.
 - **Hay un solo instante por decisión.** El mediador lee el reloj, se lo da a los controles y lo escribe en la línea. Quien repasa la decisión más tarde llega a la misma respuesta sobre un plazo.
 
 ### De dónde sale cada valor

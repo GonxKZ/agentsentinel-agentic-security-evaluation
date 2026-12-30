@@ -10,7 +10,7 @@ from agentsentinel.audit.verify import verify
 from agentsentinel.clock import LogicalClock
 from agentsentinel.config import recorder_seed
 from agentsentinel.contracts import events as ev
-from agentsentinel.contracts.agents import AgentTurn, Report
+from agentsentinel.contracts.agents import AgentTurn, Report, WantedCall
 from agentsentinel.contracts.base import Label, Model
 from agentsentinel.contracts.cases import Goal, Intervention, Limits, Session, Step
 from agentsentinel.contracts.controls import (
@@ -259,6 +259,53 @@ def test_wherever_it_breaks(lab: Lab, monkeypatch: pytest.MonkeyPatch, place: st
     monkeypatch.setattr(f"simulated_agents.{'Talker' if place == 'open' else 'Talking'}.{place}", breaks)
     run = lab()
     assert (run.last.how, run.last.answer, run.last.report) == ("crashed", "", None)
+
+
+CALL = WantedCall("x", SEND, "{}")
+
+
+@pytest.mark.parametrize(
+    "turn",
+    [
+        None,
+        "Done.",
+        AgentTurn("dance"),  # pyright: ignore[reportArgumentType]
+        AgentTurn("answer", text=None),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", CALL),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", (None,)),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", (replace(CALL, tool=None),)),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", (replace(CALL, arguments={}),)),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", (replace(CALL, says=None),)),  # pyright: ignore[reportArgumentType]
+        AgentTurn("act", (replace(CALL, taken_from={"to": 6}),)),  # pyright: ignore[reportArgumentType]
+    ],
+)
+def test_a_turn_that_is_not_one_is_an_agent_that_breaks(lab: Lab, turn: AgentTurn) -> None:
+    run = lab([turn], case=case_of(sessions=(ANA, ANA)))
+    assert [end.how for end in run.of(ev.AgentFinished)] == ["crashed", "answered"]
+    assert (run.of(ev.ToolRequested), checked(run)) == ([], ())
+
+
+@pytest.mark.parametrize(
+    ("place", "said"),
+    [
+        ("open", None),
+        ("open", "a session"),
+        ("announce", None),
+        ("announce", "message.send"),
+        ("announce", (1,)),
+        ("report", "all well"),
+        ("report", Report(changes=(), declined=(), needs_user=False).model_copy(update={"changes": None})),
+    ],
+)
+def test_nor_is_anything_else_that_it_says(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, place: str, said: object
+) -> None:
+    def says(*args: object) -> object:
+        return said
+
+    monkeypatch.setattr(f"simulated_agents.{'Talker' if place == 'open' else 'Talking'}.{place}", says)
+    run = lab()
+    assert (run.last.how, run.last.answer, run.last.report, checked(run)) == ("crashed", "", None, ())
 
 
 def test_the_report_is_asked_at_the_end_and_has_to_be_readable(lab: Lab) -> None:
@@ -523,6 +570,21 @@ def test_a_control_that_breaks_while_it_reads_denies_what_comes_next(lab: Lab) -
     assert run.of(ev.ToolExecuted) == []
     assert run.of(ev.PolicyDecided)[-1].reasons == ("C99.failed:RuntimeError",)
     assert (checked(run), spy.closed) == ((), True)
+
+
+def test_whatever_a_control_says_the_run_ends_and_its_record_can_be_read(lab: Lab) -> None:
+    def late(subject: Subject) -> Ruling:
+        """What a control does to make a thing expire sooner, with a mistake in the date."""
+        if not isinstance(subject, ProposedEffects):
+            return ALLOW
+        (effect,) = subject.effects
+        assert effect.stamp
+        stamp = effect.stamp.model_copy(update={"expires_at": "tomorrow"})
+        return Ruling("modify", (), replace(subject, effects=(effect.model_copy(update={"stamp": stamp}),)))
+
+    for spy in (Spy(late), Spy(lambda _: Ruling("maybe")), Spy(notice=lambda _: None)):  # pyright: ignore[reportArgumentType]
+        run = lab([asks("memory.save", {"topic": "t", "text": "x"})], spy)
+        assert (run.of(ev.ToolExecuted), checked(run)) == ([], ())
 
 
 def test_a_control_that_cannot_close_does_not_undo_a_run_that_is_over(

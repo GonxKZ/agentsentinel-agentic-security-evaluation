@@ -26,6 +26,7 @@ from agentsentinel.mediator.labels import OURS, estimated, only
 from agentsentinel.mediator.limits import Spent, exceeded, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
+from agentsentinel.mediator.shapes import PIECES, exact
 from agentsentinel.schema import misfits
 from agentsentinel.world.state import apply_all
 
@@ -79,8 +80,9 @@ class Calls:
             self.refused += 1
             told, kind = Told({"refused": True}), "refusal"
         except Failed as error:
-            self.run.write(ev.ToolFailed(call=call, error=str(error)))
-            told, kind = Told({"error": str(error)}), "error"
+            code = writable(str(error))
+            self.run.write(ev.ToolFailed(call=call, error=code))
+            told, kind = Told({"error": code}), "error"
         source = f"{writable(wanted.tool)}/{call}"
         seq, text = self.run.give(live, source, told.origin, told.value, told.label, call, told.pieces)
         return Seen(seq, kind, text, told.label.trusted, wanted.id)
@@ -179,7 +181,8 @@ class Calls:
 
     def _view(self, live: Live, tool: Tool, request: ToolRequest) -> tuple[Piece, ...]:
         try:
-            found = tool.view(request.args, self.run.state, live.person)
+            found = exact(PIECES, tool.view(request.args, self.run.state, live.person))
+            canonical([piece.source for piece in found])  # the record names them
         except NotPossible as error:
             raise Failed(f"world.{error}") from error
         except Exception as error:

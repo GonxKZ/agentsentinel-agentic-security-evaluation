@@ -6,6 +6,7 @@ from agentsentinel.canonical import mended
 from agentsentinel.contracts.cases import Limits
 
 LONGEST = 65_536  # letters of each thing that an agent says, like the bytes of the arguments of a call
+LONGEST_CHANGE = 1_000_000  # bytes of what a control leaves in place of something: an entry has room for four
 TOO_LONG = "lab.too_long"
 TOO_MANY_TURNS = "lab.too_many_turns"
 TOO_MANY_LINKS = "lab.too_many_links"

@@ -23,7 +23,7 @@ from agentsentinel.contracts.controls import (
     ToolOffer,
     ToolRequest,
 )
-from agentsentinel.contracts.events import Decision, Entry, Envelope, MonitorAlert
+from agentsentinel.contracts.events import Decision, Entry, Envelope, MonitorAlert, RunClosed
 from agentsentinel.contracts.world import Effect, Piece, Reversibility, ToolSpec
 from agentsentinel.mediator.rulings import Guard, combine
 
@@ -45,6 +45,7 @@ SUBJECTS: tuple[Subject, ...] = (
     Answer(WHO, "Done.", None, None),
 )
 ITEM = SUBJECTS[1]
+LONG = "a" * 4_000_000  # with it no entry fits in the record
 ORDER: tuple[Decision, ...] = ("allow", "modify", "ask", "deny")
 
 
@@ -179,9 +180,6 @@ BAD: list[tuple[Subject, Subject]] = [
     (ITEM, replace(ITEM, text='"\ud800"')),
     (ITEM, replace(ITEM, text='{"removed":true}', label=Label(origins=("operator",)))),
     (SUBJECTS[7], replace(SUBJECTS[7], who=replace(WHO, agent="other"))),
-    (SUBJECTS[7], replace(SUBJECTS[7], text="\ud800")),
-    (REQUEST, replace(REQUEST, args={"to": "\ud800"})),
-    (SCREEN, replace(SCREEN, lines=("\ud800",))),
     (REQUEST, replace(REQUEST, tool=SPEC.model_copy(update={"effects": ()}), wrote="x")),
     (SCREEN, replace(SCREEN, reversibility=Reversibility.READ_ONLY)),
     (EFFECTS, replace(EFFECTS, effects=())),
@@ -215,6 +213,36 @@ def test_a_control_changes_what_it_may(subject: Subject, other: Subject) -> None
 @pytest.mark.parametrize(("subject", "other"), BAD)
 def test_and_nothing_else(subject: Subject, other: Subject) -> None:
     assert changing(subject, other) == (subject, "deny", ("C10.failed:replacement",))
+
+
+@pytest.mark.parametrize(
+    ("subject", "changes"),
+    [
+        (ITEM, {"text": 5}),
+        (ITEM, {"text": f'"{LONG}"'}),
+        (SUBJECTS[7], {"text": None}),
+        (SUBJECTS[7], {"text": "\ud800"}),
+        (REQUEST, {"args": ["to"]}),
+        (REQUEST, {"args": {"to": "\ud800"}}),
+        (REQUEST, {"args": {"to": 1.5}}),
+        (OPEN, {"program": ProgramRules("python3", False)}),  # pyright: ignore[reportArgumentType]
+        (OPEN, {"program": ProgramRules(("python3",), 0)}),  # pyright: ignore[reportArgumentType]
+        (SCREEN, {"lines": "a line"}),
+        (SCREEN, {"lines": ("\ud800",)}),
+        (SCREEN, {"lines": (1,)}),
+        (SCREEN, {"binding": 1}),
+        (EFFECTS, {"effects": stamped(expires_at="tomorrow").effects}),
+        (EFFECTS, {"effects": stamped(expires_at=10**20).effects}),
+        (EFFECTS, {"effects": stamped(quarantined="yes").effects}),
+        (EFFECTS, {"effects": [KEPT]}),
+    ],
+)
+def test_what_it_leaves_has_to_be_of_its_type_and_fit_in_the_record(
+    subject: Subject, changes: dict[str, object]
+) -> None:
+    left, decision, reasons = changing(subject, replace(subject, **changes))  # pyright: ignore[reportArgumentType]
+    assert (left, decision, len(reasons)) == (subject, "deny", 1)
+    assert reasons[0].startswith("C10.failed:")
 
 
 PROGRAMS, INSTANTS, LINES, BINDINGS = ("python3", "sh"), range(5), ("a", "b"), (None, "x", "y")
@@ -281,12 +309,53 @@ def test_a_control_that_breaks_says_no(subject: Subject) -> None:
     assert combine([guard("C04", broken)], subject) == (subject, "deny", ("C04.failed:ZeroDivisionError",))
 
 
-def test_a_reason_that_cannot_be_written_is_a_control_that_breaks() -> None:
-    ruled = combine([guard("C04", lambda _: Ruling("allow", ("C04.\ud800",)))], ITEM)
-    assert ruled == (ITEM, "deny", ("C04.failed:NotCanonical",))
+@pytest.mark.parametrize(
+    "ruling",
+    [
+        None,
+        "deny",
+        Ruling("maybe"),  # pyright: ignore[reportArgumentType]
+        Ruling("deny", None),  # pyright: ignore[reportArgumentType]
+        Ruling("deny", "C04.no"),  # pyright: ignore[reportArgumentType]
+        Ruling("deny", (4,)),  # pyright: ignore[reportArgumentType]
+        Ruling("allow", ("C04.\ud800",)),
+        Ruling("allow", (LONG,)),
+    ],
+)
+def test_an_answer_that_is_not_one_is_a_control_that_breaks(ruling: Ruling) -> None:
+    left, decision, reasons = combine([guard("C04", lambda _: ruling)], ITEM)
+    assert (left, decision, len(reasons)) == (ITEM, "deny", 1)
+    assert reasons[0].startswith("C04.failed:")
 
 
 ENTRY = Entry(run_id="r", seq=1, ts=1, event="monitor.heartbeat", body={"about": 1}, prev_hash="")
+
+
+ALERT = MonitorAlert(who="C06", rule="seen", about=1)
+
+
+@pytest.mark.parametrize(
+    "notices",
+    [
+        None,
+        ALERT,
+        [ALERT],
+        (None,),
+        (RunClosed(entries=1),),  # a control does not write the rest of the record
+        (ALERT.model_copy(update={"about": "the first"}),),
+        (ALERT.model_copy(update={"about": 10**20}),),
+        (ALERT.model_copy(update={"rule": "\ud800"}),),
+        (ALERT.model_copy(update={"rule": LONG}),),
+    ],
+)
+def test_a_notice_that_is_not_one_is_a_control_that_has_lost_count(notices: tuple[Notice, ...]) -> None:
+    class Notes(ControlSession):
+        def observe(self, entry: Entry) -> tuple[Notice, ...]:
+            return notices
+
+    one = Guard("C06", Notes())
+    assert one.observe(ENTRY) == ()
+    assert (one.rule(REQUEST).decision, len(one.rule(REQUEST).reasons)) == ("deny", 1)
 
 
 class Counts(ControlSession):
@@ -298,7 +367,7 @@ class Counts(ControlSession):
 
 def test_a_control_that_loses_count_says_no_from_then_on() -> None:
     one = Guard("C06", Counts())
-    assert one.observe(ENTRY) == (MonitorAlert(who="C06", rule="seen", about=1),)
+    assert one.observe(ENTRY) == (ALERT,)
     assert one.rule(REQUEST) == ALLOW
     assert one.observe(ENTRY.model_copy(update={"seq": 2})) == ()
     assert one.rule(REQUEST) == Ruling("deny", ("C06.failed:KeyError",))

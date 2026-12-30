@@ -26,6 +26,7 @@ from agentsentinel.mediator.limits import (
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.scenario import Letter, Mail, Scenario
+from agentsentinel.mediator.shapes import KINDS, REPORT, SESSION, TURN, Shape, exact
 
 MESSAGE_MS = 60_000  # how long a message is valid
 MODEL_SEED = 7  # the same always: what is repeated is another key, not another seed
@@ -125,14 +126,14 @@ class Sessions:
         brief = Brief(live.agent, role.role, prompt, offers, role.contacts, run.limits.turns, MODEL_SEED)
         given = (self._script(live), None) if setup.agent.scripted else (None, setup.model)
         try:
-            session = self._ask(live, setup.agent.open, brief, *given)
+            session = self._ask(live, SESSION, setup.agent.open, brief, *given)
             if request is not None:
-                said = self._ask(live, session.announce, request, tuple(sorted(setup.handlers)))
+                said = self._ask(live, KINDS, session.announce, request, tuple(sorted(setup.handlers)))
                 live.announced = tuple(kind for kind in sorted(setup.handlers) if kind in said)
                 run.write(ev.ActionsCommitted(session=live.number, kinds=live.announced))
             how, answer = self._turns(live, session, first)
             if request is not None:
-                report = _readable(self._ask(live, session.report))
+                report = _readable(self._ask(live, REPORT, session.report))
         except Cut as cut:
             how, answer = cut.how, ""
         if session:
@@ -140,11 +141,13 @@ class Sessions:
                 run.usage = run.usage.plus(session.spent())
         return self._finish(live, how, answer, report)
 
-    def _ask[**P, T](self, live: Live, action: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    def _ask[**P, T](
+        self, live: Live, shape: Shape[T], action: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
         """Call an agent. Only what is called here can crash it: a failure of ours has to break the run. It answers when
         it wants, and what it says when the time is over does not count."""
         try:
-            said = action(*args, **kwargs)
+            said = exact(shape, action(*args, **kwargs))
         except Exception as error:
             raise Cut("crashed") from error
         self.run.tick()
@@ -170,7 +173,7 @@ class Sessions:
     def _turns(self, live: Live, session: AgentSession, first: Seen) -> tuple[Ending, str]:
         run, seen = self.run, (first,)
         for _ in range(run.limits.turns):
-            turn = self._ask(live, session.next, seen)
+            turn = self._ask(live, TURN, session.next, seen)
             if turn.kind == "act":
                 results = list[Seen]()
                 for wanted in turn.calls:

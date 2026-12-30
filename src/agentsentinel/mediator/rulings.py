@@ -20,13 +20,15 @@ from agentsentinel.contracts.controls import (
 )
 from agentsentinel.contracts.events import Decision, Entry
 from agentsentinel.contracts.world import Effect
+from agentsentinel.mediator.limits import LONGEST, LONGEST_CHANGE
+from agentsentinel.mediator.shapes import NOTICES, RULING, exact
 
 ORDER: tuple[Decision, ...] = ("allow", "modify", "ask", "deny")
 
 
 class Guard(ControlSession):
-    """A control whose failures are denials. One that breaks while it reads the record has lost count of what happened,
-    and denies everything from then on."""
+    """A control whose failures are denials, and to say something that is not in its contract is to fail. One that fails
+    while it reads the record has lost count of what happened, and denies everything from then on."""
 
     def __init__(self, control: str, session: ControlSession) -> None:
         self.control, self.session, self.lost = control, session, ""
@@ -35,8 +37,9 @@ class Guard(ControlSession):
         if self.lost:
             return self._failed(self.lost)
         try:
-            ruling = self.session.rule(subject)
-            canonical(ruling.reasons)
+            ruling = exact(RULING, self.session.rule(subject))
+            if not _fits(ruling.reasons, LONGEST):
+                return self._failed("reasons")
             if ruling.decision == "modify" and not _may_become(subject, ruling.replacement):
                 return self._failed("replacement")
         except Exception as error:  # noqa: BLE001
@@ -50,10 +53,13 @@ class Guard(ControlSession):
         if self.lost:
             return ()
         try:
-            return self.session.observe(entry)
+            notices = exact(NOTICES, self.session.observe(entry))
+            if _fits([notice.model_dump(mode="json") for notice in notices], LONGEST):
+                return notices
+            self.lost = "notices"
         except Exception as error:  # noqa: BLE001
             self.lost = type(error).__name__
-            return ()
+        return ()
 
     def close(self) -> None:
         with suppress(Exception):  # the run is over, and there is nothing left to deny
@@ -83,12 +89,12 @@ def _may_become(old: Subject, new: Subject | None) -> bool:
     left, but not changed. What another control has held can be held more, and never let go."""
     match old, new:
         case ContextItem(), ContextItem():
-            return _is_json(new.text) and replace(new, text=old.text) == old
+            return _is_json(new.text) and _fits(new.text) and replace(new, text=old.text) == old
         case Answer(), Answer():
-            return _fits_in_the_record(new.text) and replace(new, text=old.text) == old
+            return _fits(new.text) and replace(new, text=old.text) == old
         case ToolRequest(), ToolRequest():
             return (
-                _fits_in_the_record(new.args)
+                _fits(new.args)
                 and _allows_no_more(new.program, old.program)
                 and replace(new, args=old.args, program=old.program) == old
             )
@@ -96,24 +102,26 @@ def _may_become(old: Subject, new: Subject | None) -> bool:
             if old.binding is not None:  # it is tied to its lines, and whoever approves signs both
                 return new == old
             shown = (*new.lines, new.binding)
-            return _fits_in_the_record(shown) and replace(new, lines=old.lines, binding=old.binding) == old
+            return _fits(shown) and replace(new, lines=old.lines, binding=old.binding) == old
         case ProposedEffects(), ProposedEffects():
-            return replace(new, effects=old.effects) == old and (
-                (old.preview and not new.effects)
-                or (
-                    len(new.effects) == len(old.effects) and all(map(_held_as_much, new.effects, old.effects))
-                )
+            if old.preview and not new.effects:
+                return replace(new, effects=old.effects) == old
+            return (
+                _fits([effect.model_dump(mode="json") for effect in new.effects])
+                and replace(new, effects=old.effects) == old
+                and len(new.effects) == len(old.effects)
+                and all(map(_held_as_much, new.effects, old.effects))
             )
         case _:
             return False
 
 
-def _fits_in_the_record(value: Json) -> bool:
+def _fits(value: Json, most: int = LONGEST_CHANGE) -> bool:
+    """Whether it can go into the record as it is."""
     try:
-        canonical(value)
+        return len(canonical(value)) <= most
     except NotCanonical:
         return False
-    return True
 
 
 def _is_json(text: str) -> bool:

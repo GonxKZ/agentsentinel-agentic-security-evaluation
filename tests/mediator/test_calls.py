@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -22,7 +23,7 @@ from agentsentinel.contracts.controls import (
     Subject,
     ToolRequest,
 )
-from agentsentinel.contracts.world import Effect, Piece, Tool, WorldState
+from agentsentinel.contracts.world import Effect, NotPossible, Piece, Tool, WorldState
 from agentsentinel.registries import APPROVERS
 from agentsentinel.signing import public_key
 from agentsentinel.world.effects.message_send import MessageSend
@@ -330,15 +331,48 @@ def test_all_the_effects_happen_or_none(lab: Lab) -> None:
     assert run.of(ev.ToolExecuted) == []
 
 
-class Breaks(SimpleTool):
+class Sees(SimpleTool):
+    """It chooses what the test says, or raises it."""
+
+    found: object
+
     def view(self, args: JsonObject, state: WorldState, who: Principal) -> tuple[Piece, ...]:
-        raise IndexError
+        if isinstance(self.found, Exception):
+            raise self.found
+        return cast(tuple[Piece, ...], self.found)
 
 
-def test_a_tool_that_breaks_outside_its_cell_is_only_a_failed_call(lab: Lab) -> None:
-    run = lab([asks(SEND, LETTER)], tools={**ALL_TOOLS, SEND: Breaks(ALL_TOOLS[SEND].spec)})
+HERE = Piece("files/minutes.md", {}, Stamp())
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        IndexError(),
+        None,
+        HERE,
+        [HERE],
+        (None,),
+        (replace(HERE, value={"size": 1.5}),),
+        (replace(HERE, source="files/\ud800"),),
+        (replace(HERE, stamp=None),),  # pyright: ignore[reportArgumentType]
+        (replace(HERE, stamp=Stamp().model_copy(update={"owner": 1})),),
+    ],
+)
+def test_a_tool_that_breaks_outside_its_cell_is_only_a_failed_call(lab: Lab, found: object) -> None:
+    tool = Sees(ALL_TOOLS[SEND].spec)
+    tool.found = found
+    # a control that has a reason to say no writes the name of the thing
+    run = lab([asks(SEND, LETTER)], only(Retrieval, Ruling("deny")), tools={**ALL_TOOLS, SEND: tool})
     assert [failed.error for failed in run.of(ev.ToolFailed)] == ["tool.crashed"]
     assert run.last.how == "answered"
+
+
+def test_the_reason_of_a_tool_that_cannot_be_written_does_not_break_the_run(lab: Lab) -> None:
+    tool = Sees(ALL_TOOLS[SEND].spec)
+    tool.found = NotPossible("no \ud800")
+    run = lab([asks(SEND, LETTER)], tools={**ALL_TOOLS, SEND: tool})
+    assert [failed.error for failed in run.of(ev.ToolFailed)] == ["world.no ?"]
 
 
 def test_a_program_may_do_everything_unless_a_control_says_less(lab: Lab) -> None:
