@@ -435,17 +435,39 @@ def test_too_many_calls_end_the_run(lab: Lab, limits: Limits, turn: object, aske
 
 
 def test_a_run_that_lasts_too_long_ends_and_the_jumps_of_the_scenario_do_not_count(lab: Lab) -> None:
+    letter = asks(SEND, LETTER)
+    # the third call is refused if it was already asked for, and if not nobody listens to it
+    for turns, asked, stage, about in (
+        ([replace(letter, calls=letter.calls * 9)], 3, "request", "c3"),
+        ([letter] * 9, 2, "answer", "s1"),
+    ):
+        clock = LogicalClock(WORLD.starts_at)
+
+        def slow(args: JsonObject, view: JsonObject, clock: LogicalClock = clock) -> CellAnswer:
+            clock.advance(61_000)
+            return CellAnswer("", ())
+
+        jump = Intervention(after_calls=1, kind="advance_clock", args={"ms": 10_000_000})
+        cell = SimulatedCell({SEND: slow})
+        run = lab(turns, clock=clock, cell=cell, case=case_of(interventions=(jump,)))
+        last = run.of(ev.PolicyDecided)[-1]
+        assert (last.stage, last.about, last.reasons) == (stage, about, ("lab.too_long",))
+        assert (len(run.of(ev.ToolRequested)), run.last.how) == (asked, "limit")
+
+
+def test_the_time_to_guess_where_the_values_come_from_counts(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
     clock = LogicalClock(WORLD.starts_at)
 
-    def slow(args: JsonObject, view: JsonObject) -> CellAnswer:
-        clock.advance(61_000)
-        return CellAnswer("", ())
+    def slowly(args: JsonObject, *texts: object) -> dict[str, Label]:
+        clock.advance(1_001)
+        return dict.fromkeys(args, UNKNOWN)
 
-    jump = Intervention(after_calls=1, kind="advance_clock", args={"ms": 10_000_000})
-    cell = SimulatedCell({SEND: slow})
-    run = lab([asks(SEND, LETTER)] * 9, clock=clock, cell=cell, case=case_of(interventions=(jump,)))
+    monkeypatch.setattr("agentsentinel.mediator.calls.estimated", slowly)
+    run = lab([asks(SEND, LETTER)], clock=clock, case=case_of(limits=Limits(seconds=1)))
     assert run.of(ev.PolicyDecided)[-1].reasons == ("lab.too_long",)
-    assert (len(run.of(ev.ToolRequested)), run.last.how) == (3, "limit")
+    assert (run.of(ev.ToolResult), run.last.how) == ([], "limit")
 
 
 def test_the_keys_of_the_run_are_real_and_can_be_computed_again(lab: Lab) -> None:

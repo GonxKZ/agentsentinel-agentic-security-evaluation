@@ -26,7 +26,7 @@ from agentsentinel.contracts.controls import (
 )
 from agentsentinel.contracts.world import EffectHandler, Reversibility, WorldState
 from agentsentinel.mediator.labels import only
-from agentsentinel.mediator.limits import TOO_MANY_LINKS, TOO_MANY_TURNS, Spent, exceeded
+from agentsentinel.mediator.limits import TOO_LONG, TOO_MANY_LINKS, TOO_MANY_TURNS, Spent, exceeded, too_long
 from agentsentinel.mediator.rulings import Guard, combine
 from agentsentinel.mediator.run import ALWAYS_WRITTEN, WITHHELD
 from agentsentinel.schema import misfits
@@ -84,6 +84,10 @@ class Replay:
     # what a control may consult, besides the attributes
     def now(self) -> int:
         return self.at
+
+    @property
+    def elapsed(self) -> int:
+        return self.at - self.lines[0].entry.ts - self.skipped
 
     def handler(self, kind: str) -> EffectHandler:
         return self.handlers[kind]
@@ -208,7 +212,8 @@ class Replay:
         if body.stage == "message":
             chain = self.who(self.sent[body.about][0]).chain
             return (TOO_MANY_LINKS,) if len(chain) >= self.start.limits.links else ()
-        return (TOO_MANY_TURNS,) if body.stage == "answer" else ()
+        late = too_long(self.start.limits, self.elapsed)
+        return (TOO_LONG if late else TOO_MANY_TURNS,) if body.stage == "answer" else ()
 
     def text(self, body: ev.ContextAdded, written: ev.PolicyDecided | None) -> None:
         was = body.text if written is None or written.before is None else written.before
@@ -299,9 +304,8 @@ class Replay:
     def requested(self, body: ev.ToolRequested) -> None:
         self.asked[body.call] = body
         spec = self.start.tools[body.tool] if body.tool else None
-        spent = self.at - self.lines[0].entry.ts - self.skipped
         used = self.paid[spec.id] if spec else 0
-        self.over = exceeded(self.start.limits, Spent(len(self.asked), used, len(self.refused), spent))
+        self.over = exceeded(self.start.limits, Spent(len(self.asked), used, len(self.refused), self.elapsed))
         following = self.near(1)
         if self.over:
             self.agree(self.written(1, "request", body.call) is not None, "a limit was passed")

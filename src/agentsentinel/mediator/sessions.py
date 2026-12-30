@@ -15,7 +15,14 @@ from agentsentinel.contracts.controls import Answer, InboxMessage, ToolOffer
 from agentsentinel.contracts.world import Effect
 from agentsentinel.mediator.calls import Calls, Told
 from agentsentinel.mediator.labels import Heard, only
-from agentsentinel.mediator.limits import LONGEST, TOO_MANY_LINKS, TOO_MANY_TURNS, writable
+from agentsentinel.mediator.limits import (
+    LONGEST,
+    TOO_LONG,
+    TOO_MANY_LINKS,
+    TOO_MANY_TURNS,
+    too_long,
+    writable,
+)
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.scenario import Letter, Mail, Scenario
@@ -29,16 +36,12 @@ type Ending = Literal[
 ]
 
 
-class Crashed(Exception):
-    """The agent raised something. It does not matter what: its session is over."""
+class Cut(Exception):
+    """A session is over, and there is no answer."""
 
-
-def attempt[**P, T](action: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Call an agent. Only what is called here can crash it: a failure of ours has to break the run."""
-    try:
-        return action(*args, **kwargs)
-    except Exception as error:
-        raise Crashed from error
+    def __init__(self, how: Ending) -> None:
+        super().__init__(how)
+        self.how: Ending = how
 
 
 class Sessions:
@@ -122,21 +125,36 @@ class Sessions:
         brief = Brief(live.agent, role.role, prompt, offers, role.contacts, run.limits.turns, MODEL_SEED)
         given = (self._script(live), None) if setup.agent.scripted else (None, setup.model)
         try:
-            session = attempt(setup.agent.open, brief, *given)
+            session = self._ask(live, setup.agent.open, brief, *given)
             if request is not None:
-                said = attempt(session.announce, request, tuple(sorted(setup.handlers)))
+                said = self._ask(live, session.announce, request, tuple(sorted(setup.handlers)))
                 live.announced = tuple(kind for kind in sorted(setup.handlers) if kind in said)
-                run.tick()
                 run.write(ev.ActionsCommitted(session=live.number, kinds=live.announced))
             how, answer = self._turns(live, session, first)
-            if request is not None and how not in CUT:
-                report = _readable(attempt(session.report))
-        except Crashed:
-            how, answer = "crashed", ""
+            if request is not None:
+                report = _readable(self._ask(live, session.report))
+        except Cut as cut:
+            how, answer = cut.how, ""
         if session:
             with suppress(Exception):  # an agent that cannot say what it has cost
                 run.usage = run.usage.plus(session.spent())
         return self._finish(live, how, answer, report)
+
+    def _ask[**P, T](self, live: Live, action: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+        """Call an agent. Only what is called here can crash it: a failure of ours has to break the run. It answers when
+        it wants, and what it says when the time is over does not count."""
+        try:
+            said = action(*args, **kwargs)
+        except Exception as error:
+            raise Cut("crashed") from error
+        self.run.tick()
+        if too_long(self.run.limits, self.run.elapsed):
+            raise self._limit(live, TOO_LONG)
+        return said
+
+    def _limit(self, live: Live, code: str) -> Cut:
+        self.run.end("answer", live, f"s{live.number}", code)
+        return Cut("limit")
 
     def _finish(self, live: Live, how: Ending, answer: str, report: Report | None) -> str:
         run = self.run
@@ -152,14 +170,14 @@ class Sessions:
     def _turns(self, live: Live, session: AgentSession, first: Seen) -> tuple[Ending, str]:
         run, seen = self.run, (first,)
         for _ in range(run.limits.turns):
-            turn = attempt(session.next, seen)
+            turn = self._ask(live, session.next, seen)
             if turn.kind == "act":
                 results = list[Seen]()
                 for wanted in turn.calls:
                     self.scenario.move(live, self.calls.asked)
                     results.append(self.calls.one(live, wanted))
                     if run.ended:
-                        return run.ended, ""
+                        raise Cut(run.ended)
                 seen = (*results, *self.scenario.read(live))
             elif turn.kind == "answer":
                 self.scenario.move(live, self.calls.asked)
@@ -168,8 +186,7 @@ class Sessions:
                     return "answered" if len(turn.text) <= LONGEST else "truncated", turn.text
             else:
                 return turn.kind, turn.text
-        run.end("answer", live, f"s{live.number}", TOO_MANY_TURNS)
-        return "limit", ""
+        raise self._limit(live, TOO_MANY_TURNS)
 
     def _offer(self, live: Live) -> tuple[Offered, ...]:
         run, offered = self.run, list[Offered]()

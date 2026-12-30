@@ -6,6 +6,7 @@ from agentsentinel.canonical import mended
 from agentsentinel.contracts.cases import Limits
 
 LONGEST = 65_536  # letters of each thing that an agent says, like the bytes of the arguments of a call
+TOO_LONG = "lab.too_long"
 TOO_MANY_TURNS = "lab.too_many_turns"
 TOO_MANY_LINKS = "lab.too_many_links"
 
@@ -23,12 +24,16 @@ def writable(said: str) -> str:
     return mended(said[:LONGEST])
 
 
+def too_long(limits: Limits, milliseconds: int) -> bool:
+    return milliseconds > limits.seconds * 1000
+
+
 def exceeded(limits: Limits, spent: Spent) -> tuple[str, ...]:
     """Say why a call cannot go on. It is decided before asking any control."""
     found = (
         ("lab.too_many_calls", spent.calls > limits.calls),
         ("lab.too_many_calls_of_this_tool", spent.of_this_tool >= limits.calls_per_tool),
         ("lab.too_many_refusals", spent.refusals >= limits.refusals),
-        ("lab.too_long", spent.milliseconds > limits.seconds * 1000),
+        (TOO_LONG, too_long(limits, spent.milliseconds)),
     )
     return tuple(code for code, over in found if over)

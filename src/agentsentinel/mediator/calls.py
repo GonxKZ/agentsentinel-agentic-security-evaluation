@@ -107,9 +107,9 @@ class Calls:
 
     def _understand(self, live: Live, wanted: WantedCall, call: str) -> Understood:
         run, wrote = self.run, writable(wanted.tool)
-        run.tick()
         tool, args = self._tool(wrote), _arguments(wanted.arguments)
-        labels = {name: self._origin(live, wanted, name, value) for name, value in (args or {}).items()}
+        labels = self._origins(live, wanted, args or {})
+        run.tick()  # after the guess, which takes its time too
         self.signed[live.agent] += 1
         asked = ev.ToolRequested(
             call=call,
@@ -149,10 +149,11 @@ class Calls:
         ending = (name for name in sorted(tools) if wrote and name.endswith(f".{wrote}"))
         return tools.get(wrote) or tools.get(next(ending, ""))
 
-    def _origin(self, live: Live, wanted: WantedCall, name: str, value: Json) -> Label:
-        if wanted.taken_from is None:
-            return estimated(value, live.conversation, live.descriptions)
-        return joined(self.run.labels.get(entry, UNKNOWN) for entry in wanted.taken_from.get(name, ()))
+    def _origins(self, live: Live, wanted: WantedCall, args: JsonObject) -> dict[str, Label]:
+        taken, known = wanted.taken_from, self.run.labels
+        if taken is None:
+            return estimated(args, live.conversation, live.descriptions)
+        return {name: joined(known.get(entry, UNKNOWN) for entry in taken.get(name, ())) for name in args}
 
     def _settle[S: ToolRequest | ProposedEffects](
         self, stage: ev.Stage, live: Live, subject: S, line: str, always_asks: bool = False

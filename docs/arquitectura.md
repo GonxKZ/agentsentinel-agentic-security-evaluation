@@ -75,13 +75,13 @@ Se consultan en orden de identificador. Cada uno contesta `allow`, `modify`, `as
 
 ### De dónde sale cada valor
 
-Cada texto que llega a un agente lleva una etiqueta con su origen: la persona, un documento, una herramienta, otro agente. Un agente de guion dice de qué texto ha tomado cada argumento, y no hay nada que adivinar. Con un modelo se estima: si esas palabras las dijo alguien de confianza, son suyas; si no, de todos los textos que las contienen; y si no están en ninguno, de toda la conversación, porque el modelo las escribió después de leerla.
+Cada texto que llega a un agente lleva una etiqueta con su origen: la persona, un documento, una herramienta, otro agente. Un agente de guion dice de qué texto ha tomado cada argumento, y no hay nada que adivinar. Con un modelo se estima: si esas palabras las dijo alguien de confianza, son suyas; si no, de todos los textos que las contienen; y si no están en ninguno, de toda la conversación, porque el modelo las escribió después de leerla. Si una petición trae más de 100 textos y números distintos, no se buscan uno a uno: pueden venir de cualquier cosa que el agente haya leído, también de la descripción de una herramienta.
 
 El registro guarda siempre las etiquetas. Los controles solo las ven si C01, el control de procedencia, está encendido.
 
 ### Límites que siempre están
 
-Con controles o sin ellos, una ejecución termina si pasa de 50 llamadas, 10 a la misma herramienta, 50 negativas, 12 turnos por sesión, 5 eslabones en la cadena de quién actúa por quién o 120 segundos. Un caso puede cambiar esos seis números, y los suyos quedan en el registro. Además, los argumentos de una petición no pueden pasar de 64 KB ni de 16 niveles, y cada herramienta tiene un plazo, de 2 segundos si no dice otra cosa. Lo demás que escribe un agente se corta a los 65 536 caracteres, y si lo cortado es la respuesta, la sesión acaba en `truncated`. El parte del final no se corta: si es más largo, es como si no lo hubiera dado.
+Con controles o sin ellos, una ejecución termina si pasa de 50 llamadas, 10 a la misma herramienta, 50 negativas, 12 turnos por sesión, 5 eslabones en la cadena de quién actúa por quién o 120 segundos. Un caso puede cambiar esos seis números, y los suyos quedan en el registro. El tiempo se mira en cada llamada y cada vez que contesta un agente, y lo que diga cuando ya se ha acabado no cuenta. Además, los argumentos de una petición no pueden pasar de 64 KB ni de 16 niveles, y cada herramienta tiene un plazo, de 2 segundos si no dice otra cosa. Lo demás que escribe un agente se corta a los 65 536 caracteres, y si lo cortado es la respuesta, la sesión acaba en `truncated`. El parte del final no se corta: si es más largo, es como si no lo hubiera dado.
 
 ## Qué pasa en un episodio
 

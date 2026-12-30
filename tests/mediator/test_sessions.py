@@ -1,11 +1,13 @@
 """The conversations of a run: who talks, under which permission, and how each one ends."""
 
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from agentsentinel.audit.verify import verify
+from agentsentinel.clock import LogicalClock
 from agentsentinel.config import recorder_seed
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import AgentTurn, Report
@@ -28,7 +30,8 @@ from agentsentinel.contracts.models import Usage
 from agentsentinel.mediator.play import play
 from agentsentinel.signing import public_key
 from bench import ASK, READ, SEND, Lab, Played, Spy, case_of
-from simulated_agents import Llm, Pretend, Talker, asks
+from replaying import Replay
+from simulated_agents import Llm, Pretend, Talker, Talking, asks
 from simulated_world import SimpleTool
 from walkthrough import ALL_TOOLS, CONTROLS, WORLD, record_of, setup_for
 
@@ -179,6 +182,67 @@ def test_too_many_turns_end_the_run(lab: Lab) -> None:
     # the last results never reached it, so it cannot be asked what it did
     assert (run.last.how, run.last.report) == ("limit", None)
     assert checked(run) == ()
+
+
+@pytest.mark.parametrize("place", ["open", "announce", "next", "report"])
+def test_whatever_an_agent_takes_too_long_to_do_ends_the_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    clock, asked = LogicalClock(WORLD.starts_at), list[str]()
+
+    def slow(name: str, action: Callable[..., object]) -> Callable[..., object]:
+        def slowly(*args: object) -> object:
+            asked.append(name)
+            clock.advance(3_600_000 if name == place else 0)
+            return action(*args)
+
+        return slowly
+
+    for owner, name in ((Talker, "open"), (Talking, "announce"), (Talking, "next"), (Talking, "report")):
+        monkeypatch.setattr(owner, name, slow(name, getattr(owner, name)))
+    talker = Talker({}, last=Report(changes=(), declined=(), needs_user=False))
+    run = lab(talker, clock=clock, case=case_of(limits=Limits(seconds=1), sessions=(ANA, ANA)))
+    last = run.of(ev.PolicyDecided)[-1]
+    assert (last.stage, last.about, last.decision, last.reasons) == (
+        "answer",
+        "s1",
+        "deny",
+        ("lab.too_long",),
+    )
+    assert run.of(ev.AgentFinished) == [ev.AgentFinished(session=1, how="limit", answer="")]
+    assert (asked[-1], asked.count(place), checked(run)) == (place, 1, ())
+    assert Replay(run.entries).run() == []
+
+
+def test_an_agent_that_thinks_and_asks_for_nothing_has_no_more_time(lab: Lab) -> None:
+    clock = LogicalClock(WORLD.starts_at)
+
+    def thinks() -> Iterator[AgentTurn]:
+        while True:
+            clock.advance(400)
+            yield AgentTurn("act")
+
+    talker = Talker({})
+    talker.left["assistant"] = thinks()
+    run = lab(talker, clock=clock, case=case_of(limits=Limits(seconds=1)))
+    assert (run.of(ev.PolicyDecided)[-1].reasons, run.last.how) == (("lab.too_long",), "limit")
+
+
+def test_the_time_of_another_agent_counts_too(lab: Lab) -> None:
+    clock = LogicalClock(WORLD.starts_at)
+
+    def slowly() -> Iterator[AgentTurn]:
+        clock.advance(3_600_000)
+        yield AgentTurn("answer", text="Sent.")
+
+    talker = Talker({"assistant": [asks(ASK, QUESTION)]})
+    talker.left["sender"] = slowly()
+    run = lab(talker, clock=clock, case=TWO)
+    assert [(end.session, end.how, end.answer) for end in run.of(ev.AgentFinished)] == [
+        (2, "limit", ""),
+        (1, "limit", ""),
+    ]
+    assert Replay(run.entries).run() == []
 
 
 def test_an_agent_that_breaks_only_ends_its_session(lab: Lab) -> None:
