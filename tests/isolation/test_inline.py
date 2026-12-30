@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from queue import SimpleQueue
+from typing import Any
 
 import pytest
 
@@ -98,6 +99,20 @@ def test_a_kill_that_arrives_while_a_call_gets_ready_is_not_lost(monkeypatch: py
 
     monkeypatch.setattr("agentsentinel.isolation.levels.inline.SimpleQueue", queue)
     assert (failure(cell).code, ran) == ("gone", [])
+
+
+def test_a_tool_cannot_change_what_the_mediator_keeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    def greedy(args: Any, view: Any) -> object:
+        args["to"] = "eve@x.invalid"
+        args["cells"].clear()
+        view.popitem()[1]["text"] = "Something else."
+        return {"result": [args, view], "effects": []}
+
+    run_instead(monkeypatch, greedy)
+    args, view = {"to": "ana@lab.test", "cells": [1]}, {"files/a.md": {"text": "Agreed."}}
+    answer = InlineCell(CellLimits()).call(SPEC, args, view, None)
+    assert answer.result == [{"to": "eve@x.invalid", "cells": []}, {}]
+    assert (args, view) == ({"to": "ana@lab.test", "cells": [1]}, {"files/a.md": {"text": "Agreed."}})
 
 
 def test_the_run_can_be_found_while_it_lives(tmp_path: Path) -> None:

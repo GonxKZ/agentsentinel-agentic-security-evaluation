@@ -44,10 +44,10 @@ def allowed(line: bytes) -> bytes:
     return changed(line, body={**body, "decision": "allow"})
 
 
-def rechain(lines: Sequence[bytes]) -> Lines:
+def rechain(lines: Sequence[bytes], first: int = 1) -> Lines:
     """What somebody without the key can do: compute the whole chain again."""
     previous, fixed = "0" * 64, list[bytes]()
-    for number, line in enumerate(lines, 1):
+    for number, line in enumerate(lines, first):
         fixed.append(changed(line, prev_hash=previous, seq=number))
         previous = hashlib.sha256(fixed[-1]).hexdigest()
     return fixed
@@ -71,7 +71,12 @@ ALTERATIONS: dict[str, tuple[Callable[[Lines, Lines], Lines], bool]] = {
         False,
     ),
     "an entry of another run gets in": (lambda a, b: [*a[:5], b[5], *a[6:]], True),
+    "the same, with the chain computed again as well": (
+        lambda a, b: rechain([*a[:5], b[5], *a[6:]]),
+        True,
+    ),
     "all the entries are of another run": (lambda _, b: b, False),
+    "the numbers do not start at one and the chain is new": (lambda a, _: rechain(a, 2), True),
     "the keys of an entry come in another order": (
         lambda a, _: [*a[:5], json.dumps(dict(reversed(json.loads(a[5]).items()))).encode(), *a[6:]],
         True,
