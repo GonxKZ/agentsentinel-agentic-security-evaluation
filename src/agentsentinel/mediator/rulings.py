@@ -18,7 +18,7 @@ from agentsentinel.contracts.controls import (
     Subject,
     ToolRequest,
 )
-from agentsentinel.contracts.events import Decision, Entry
+from agentsentinel.contracts.events import Decision, Entry, MonitorAlert, StopRequested
 from agentsentinel.contracts.world import Effect
 from agentsentinel.mediator.limits import LONGEST, LONGEST_CHANGE
 from agentsentinel.mediator.shapes import NOTICES, RULING, exact
@@ -55,7 +55,8 @@ class Guard(ControlSession):
             return ()
         try:
             notices = exact(NOTICES, self.session.observe(entry))
-            if _fits([notice.model_dump(mode="json") for notice in notices], LONGEST):
+            whose = {one.who for one in notices if isinstance(one, MonitorAlert | StopRequested)}
+            if whose <= {self.control} and _fits([one.model_dump(mode="json") for one in notices], LONGEST):
                 return notices
             self.lost = "notices"
         except Exception as error:  # noqa: BLE001

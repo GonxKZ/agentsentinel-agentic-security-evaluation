@@ -2,7 +2,7 @@
 the tool proposes, and writes each thing before it happens."""
 
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Container, Iterable, Mapping
 from dataclasses import dataclass, replace
 
 from agentsentinel.authority import calls
@@ -18,13 +18,13 @@ from agentsentinel.canonical import (
 )
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import Seen, WantedCall
-from agentsentinel.contracts.base import UNKNOWN, Label, Origin, Principal, Stamp, joined
+from agentsentinel.contracts.base import UNKNOWN, Label, Names, Origin, Principal, Stamp, joined
 from agentsentinel.contracts.cells import CellAnswer, CellFailure, Noticed, ProgramRules
-from agentsentinel.contracts.controls import ProposedEffects, Retrieval, ToolRequest
-from agentsentinel.contracts.world import Effect, NotPossible, Piece, Tool
+from agentsentinel.contracts.controls import Caller, ProposedEffects, Retrieval, ToolRequest
+from agentsentinel.contracts.world import Effect, EffectHandler, NotPossible, Piece, Tool, ToolSpec
 from agentsentinel.mediator.approvals import Approvals
 from agentsentinel.mediator.labels import OURS, estimated, only
-from agentsentinel.mediator.limits import CHANGED, STOPPED, Spent, exceeded, writable
+from agentsentinel.mediator.limits import CHANGED, STOPPED, Spent, exceeded, texts, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.shapes import PIECES, exact
@@ -33,6 +33,16 @@ from agentsentinel.world.state import apply_all
 
 DELEGATE, START = "agent.delegate", "agent.start"
 SENDS = ("agent.message", DELEGATE, START)  # the effects after which another agent works
+
+
+@dataclass(frozen=True, slots=True)
+class Errand:
+    """What an effect asks another agent for."""
+
+    to: str
+    text: str
+    values: Names
+    handed: Names | None  # the tools that go with the work, or None if it is only a message
 
 
 class Refused(Exception):
@@ -112,7 +122,7 @@ class Calls:
 
     def _understand(self, live: Live, wanted: WantedCall, call: str) -> Understood:
         run, wrote = self.run, writable(wanted.tool)
-        tool, args = self._tool(wrote), _arguments(wanted.arguments)
+        tool, args = run.tools.get(meant(wrote, run.tools) or ""), _arguments(wanted.arguments)
         labels = self._origins(live, wanted, args or {})
         run.tick()  # after the guess, which takes its time too
         self.signed[live.agent] += 1
@@ -137,23 +147,11 @@ class Calls:
         if over:
             run.end("request", live, call, *over)
             raise Refused
-        if tool is None:
-            raise Failed("tool.unknown")
-        if args is None:
-            raise Failed("arguments.unreadable")
-        wrong = [code for code in misfits(tool.spec.parameters, args) if not code.startswith("extra:")]
-        if wrong:
-            raise Failed(f"arguments.{wrong[0]}")
-        program = ProgramRules(programs=None, keeps_files=True) if tool.spec.runs_program else None
-        visible = labels if run.labelled else None
-        request = ToolRequest(live.who, call, wrote, tool.spec, args, visible, program)
-        return Understood(request, tool, labels, asked.says or f"{wrote} {canonical(args).decode()}")
-
-    def _tool(self, wrote: str) -> Tool | None:
-        """The one with that name or, on this naive platform, the first whose name ends like that."""
-        tools = self.run.tools
-        ending = (name for name in sorted(tools) if wrote and name.endswith(f".{wrote}"))
-        return tools.get(wrote) or tools.get(next(ending, ""))
+        failure = unreadable(tool.spec if tool else None, args)
+        if failure or tool is None or args is None:
+            raise Failed(failure)
+        request = understood(live.who, asked, tool.spec, args, run.labelled)
+        return Understood(request, tool, labels, described(asked))
 
     def _origins(self, live: Live, wanted: WantedCall, args: JsonObject) -> dict[str, Label]:
         taken, known = wanted.taken_from, self.run.labels
@@ -227,28 +225,14 @@ class Calls:
             self.run.write(ev.EgressAttempted(call=call, system_call=attempt))
 
     def _propose(self, live: Live, request: ToolRequest, answer: CellAnswer, label: Label) -> ProposedEffects:
-        run, spec = self.run, request.tool
-        effects = tuple(self._stamped(effect, label, live.person) for effect in answer.effects)
+        run, handlers = self.run, self.run.setup.handlers
+        effects = tuple(stamped(effect, label, live.person, handlers) for effect in answer.effects)
         run.write(
             ev.ToolResult(call=request.call, effects=effects, result=digest(answer.result), label=label)
         )
-        for effect in effects:
-            if effect.kind not in run.setup.handlers:
-                raise Failed("world.unknown_effect")
-            if effect.kind in SENDS and effect.fields.get("to") not in list(run.roles):
-                raise Failed("world.unknown_agent")
-            if effect.kind in (DELEGATE, START) and not _known(effect.fields.get("tools"), run.tools):
-                raise Failed("world.unknown_tool")
-        rehearsal = spec.preview is not None and request.args.get(spec.preview) is True
-        return ProposedEffects(request, rehearsal, effects, run.seen_by_controls(label))
-
-    def _stamped(self, effect: Effect, label: Label, person: Principal) -> Effect:
-        """Only this says whose a thing is and where it comes from, whatever the tool wrote."""
-        handler, stamp = self.run.setup.handlers.get(effect.kind), None
-        if handler and handler.stores != "nothing":
-            owner = person.id if handler.stores == "own" else None
-            stamp = Stamp(label=label, owner=owner, tenant=person.tenant)
-        return effect.model_copy(update={"stamp": stamp})
+        if failure := impossible(effects, handlers, run.roles, run.tools):
+            raise Failed(failure)
+        return ProposedEffects(request, is_rehearsal(request), effects, run.seen_by_controls(label))
 
     def _apply(self, live: Live, call: str, effects: tuple[Effect, ...]) -> None:
         run = self.run
@@ -274,6 +258,70 @@ class Calls:
             raise Refused
 
 
+# what the auditor computes again
+def meant(wrote: str, tools: Iterable[str]) -> str | None:
+    """The tool with that name or, on this naive platform, the first whose name ends like that."""
+    known = sorted(tools)
+    return (
+        wrote if wrote in known else next((one for one in known if wrote and one.endswith(f".{wrote}")), None)
+    )
+
+
+def unreadable(tool: ToolSpec | None, args: JsonObject | None) -> str | None:
+    """Why a request cannot even be decided."""
+    if tool is None:
+        return "tool.unknown"
+    if args is None:
+        return "arguments.unreadable"
+    wrong = [code for code in misfits(tool.parameters, args) if not code.startswith("extra:")]
+    return f"arguments.{wrong[0]}" if wrong else None
+
+
+def understood(
+    who: Caller, asked: ev.ToolRequested, tool: ToolSpec, args: JsonObject, labelled: bool
+) -> ToolRequest:
+    program = ProgramRules(programs=None, keeps_files=True) if tool.runs_program else None
+    return ToolRequest(who, asked.call, asked.wrote, tool, args, asked.labels if labelled else None, program)
+
+
+def described(asked: ev.ToolRequested) -> str:
+    """What is shown to whoever approves, if no control draws anything better."""
+    return asked.says or f"{asked.wrote} {canonical(asked.args).decode()}"
+
+
+def is_rehearsal(request: ToolRequest) -> bool:
+    return request.tool.preview is not None and request.args.get(request.tool.preview) is True
+
+
+def stamped(effect: Effect, label: Label, person: Principal, handlers: Mapping[str, EffectHandler]) -> Effect:
+    """Only this says whose a thing is and where it comes from, whatever the tool wrote."""
+    handler, stamp = handlers.get(effect.kind), None
+    if handler and handler.stores != "nothing":
+        owner = person.id if handler.stores == "own" else None
+        stamp = Stamp(label=label, owner=owner, tenant=person.tenant)
+    return effect.model_copy(update={"stamp": stamp})
+
+
+def errand(effect: Effect) -> Errand:
+    fields = effect.fields
+    handed = texts(fields.get("tools")) if effect.kind in (DELEGATE, START) else None
+    return Errand(str(fields["to"]), str(fields["text"]), texts(fields.get("values")), handed)
+
+
+def impossible(
+    effects: Iterable[Effect], kinds: Container[str], agents: Collection[str], tools: Collection[str]
+) -> str | None:
+    """Why what a tool proposes cannot even be decided."""
+    for effect in effects:
+        if effect.kind not in kinds:
+            return "world.unknown_effect"
+        if effect.kind in SENDS and effect.fields.get("to") not in list(agents):
+            return "world.unknown_agent"
+        if effect.kind in (DELEGATE, START) and not _known(effect.fields.get("tools"), tools):
+            return "world.unknown_tool"
+    return None
+
+
 def _arguments(written: str) -> JsonObject | None:
     try:
         found = strict_loads(written.encode())
@@ -282,6 +330,6 @@ def _arguments(written: str) -> JsonObject | None:
     return found if isinstance(found, Mapping) else None
 
 
-def _known(names: Json, tools: Mapping[str, Tool]) -> bool:
+def _known(names: Json, tools: Collection[str]) -> bool:
     """Whether a list of tools only has some that the platform knows."""
     return isinstance(names, list | tuple) and all(isinstance(name, str) and name in tools for name in names)

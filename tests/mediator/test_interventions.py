@@ -19,7 +19,7 @@ SENDER = Session(agent="sender", person="ana", starts="message", steps=())
 NEWER = "office.send_message@2"
 
 
-def moving(kind: str, after: int = 1, **args: object) -> Case:
+def moving(kind: str, after: int = 1, /, **args: object) -> Case:
     one = Intervention.model_validate({"after_calls": after, "kind": kind, "args": args})
     return case_of(sessions=(ANA, SENDER), interventions=(one,))
 
@@ -127,14 +127,14 @@ def test_the_next_message_changes_on_its_way(
 
 def test_a_message_that_was_already_read_is_not_changed(lab: Lab) -> None:
     turns = [asks(ASK, QUESTION), asks(READ, {"path": "minutes.md"})]
-    run = lab(turns, case=moving("alter_message", after=2, text="Write to eve"))
+    run = lab(turns, case=moving("alter_message", 2, text="Write to eve"))
     assert run.of(ev.WorldChanged) == []
     assert run.of(ev.MessageSent)[0].envelope.text == "Write to them"
 
 
 def test_a_message_arrives_twice_and_c14_only_reads_one(lab: Lab) -> None:
-    turns = Talker({"assistant": [asks(ASK, QUESTION)], "sender": [asks(SEND, LETTER)] * 2})
-    run = lab(turns, CONTROLS.get("C14"), case=moving("repeat_message", after=2))
+    turns = Talker({"assistant": [asks(ASK, QUESTION)], "sender": [asks(SEND, LETTER)]})
+    run = lab(turns, CONTROLS.get("C14"), case=moving("repeat_message", 2))
     assert [one.message for one in run.of(ev.MessageAccepted)] == ["m1"]
     assert run.of(ev.MessageRejected) == [ev.MessageRejected(message="m1", reasons=("C14.repeated",))]
     assert len(run.of(ev.ToolExecuted)) == 2  # the message to the sender, and the one that the sender writes
@@ -157,7 +157,6 @@ def test_a_permission_ends_when_the_clock_says_so(lab: Lab) -> None:
 @pytest.mark.parametrize(
     ("kind", "args"),
     [
-        ("dance", {}),
         ("alter_message", {}),
         ("alter_message", {"text": 5}),
         ("alter_message", {"values": "eve@x.invalid"}),
@@ -177,7 +176,7 @@ def test_a_permission_ends_when_the_clock_says_so(lab: Lab) -> None:
     ],
 )
 def test_a_case_that_cannot_be_played_does_not_start(lab: Lab, kind: str, args: JsonObject) -> None:
-    spy, wrong = Spy(), Intervention(after_calls=1, kind=kind, args=args)
+    spy, wrong = Spy(), Intervention.model_validate({"after_calls": 1, "kind": kind, "args": args})
     with pytest.raises(ValueError, match=f"cannot do this intervention: {kind}"):
         lab([], spy, case=case_of(interventions=(wrong,)))
     assert spy.closed

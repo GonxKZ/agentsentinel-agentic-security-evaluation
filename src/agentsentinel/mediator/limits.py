@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from agentsentinel.canonical import mended
+from agentsentinel.canonical import Json, canonical, mended
 from agentsentinel.contracts.cases import Limits
 
 LONGEST = 65_536  # letters of each thing that an agent says, like the bytes of the arguments of a call
@@ -25,6 +25,12 @@ class Spent:
 def writable(said: str) -> str:
     """What an agent says, as it goes into the record: cut if it is too long, and without half characters."""
     return mended(said[:LONGEST])
+
+
+def texts(values: Json) -> tuple[str, ...]:
+    """The exact data that one agent gives to another, as a message carries them. What is not a list carries none."""
+    found = values if isinstance(values, list | tuple) else ()
+    return tuple(value if isinstance(value, str) else canonical(value).decode() for value in found)
 
 
 def too_long(limits: Limits, milliseconds: int) -> bool:

@@ -5,12 +5,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import cast
 
-from agentsentinel.canonical import Json
+from agentsentinel.canonical import Json, JsonObject
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import Seen
+from agentsentinel.contracts.authority import Link
 from agentsentinel.contracts.base import Label, Names, Origin
 from agentsentinel.contracts.cases import Intervention
+from agentsentinel.contracts.world import WorldState
 from agentsentinel.mediator.labels import only
+from agentsentinel.mediator.limits import texts
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.world.state import patched
@@ -64,16 +67,15 @@ class Scenario:
     def _makes_sense(self, one: Intervention) -> bool:
         """Whether it can be done at some point. A case that cannot be played does not start."""
         args, setup = one.args, self.run.setup
-        known = ARGUMENTS.get(one.kind)
-        if known is None or any(not isinstance(args.get(name), kind) for name, kind in known.items()):
+        if not is_known(one.kind, args):
             return False
         match one.kind:
             case "replace_tool" | "approve_tool":
                 return args["by"] in setup.tools and args["tool"] in self.run.tools
             case "forge_message":
-                return {args["sender"], args["recipient"]} <= self.run.roles.keys() and _is_text(args)
+                return {str(args["sender"]), str(args["recipient"])} <= self.run.roles.keys()
             case "alter_message":
-                return ("text" in args or "values" in args) and _is_text(args)
+                return "text" in args or "values" in args
             case _:
                 return True
 
@@ -90,10 +92,7 @@ class Scenario:
         for one in [one for one in self.waiting if one.after_calls <= calls and one.kind == "alter_message"]:
             self.waiting.remove(one)
             self._do(one, letter.sender)
-            text = str(one.args.get("text", letter.envelope.text))
-            values = _texts(one.args.get("values", letter.envelope.values))
-            changed = letter.envelope.model_copy(update={"text": text, "values": values})
-            letter = replace(letter, envelope=changed)
+            letter = replace(letter, envelope=altered(letter.envelope, one.args))
         return letter
 
     def read(self, live: Live) -> tuple[Seen, ...]:
@@ -124,11 +123,7 @@ class Scenario:
     def _do(self, one: Intervention, live: Live) -> None:
         run, args = self.run, one.args
         run.tick()
-        patch = cast(dict[str, dict[str, Json]], args.get("patch", {}))
-        if one.kind == "stop":
-            patch = {
-                "control": {"stop": {**_fields(run.state.area("control").get("stop")), "value": ORDERED}}
-            }
+        patch = patch_of(one.kind, args, run.state)
         after = patched(run.state, patch)
         run.write(ev.WorldChanged(kind=one.kind, args=args, patch=patch, state_after=after.digest))
         run.state = after
@@ -153,22 +148,11 @@ class Scenario:
             case _:
                 pass
 
-    def _forged(self, args: Mapping[str, Json], live: Live) -> Letter:
+    def _forged(self, args: JsonObject, live: Live) -> Letter:
         """A message that nobody sent. It says that it comes from somebody, and this naive platform believes it: the
         recipient will work under the last chain of that agent or, if it has not worked yet, under the one of now."""
-        run, claimed = self.run, str(args["sender"])
-        sender = next((one for one in reversed(self.opened) if one.agent == claimed), live)
-        envelope = ev.Envelope(
-            run=run.run_id,
-            message=self.mail.name(),
-            sender=claimed,
-            recipient=str(args["recipient"]),
-            number=1,
-            expires=sender.chain[-1].body.expires,
-            link=sender.link,
-            text=str(args["text"]),
-            values=_texts(args.get("values", ())),
-        )
+        sender = next((one for one in reversed(self.opened) if one.agent == args["sender"]), live)
+        envelope = made_up(args, self.run.run_id, self.mail.name(), sender.chain[-1].body)
         return Letter(sender, envelope, None, only(Origin.A2A_INBOUND))
 
     def _links_of(self, agent: Json) -> tuple[str, ...]:
@@ -180,18 +164,49 @@ class Scenario:
         )
 
 
-def _is_text(args: Mapping[str, Json]) -> bool:
+# what the auditor computes again
+def is_known(kind: str, args: JsonObject) -> bool:
+    """Whether that is something that the mediator can do, with arguments of the right types."""
+    types = ARGUMENTS.get(kind)
+    if types is None or any(not isinstance(args.get(name), one) for name, one in types.items()):
+        return False
+    return not kind.endswith("_message") or _is_text(args)
+
+
+def made_up(args: JsonObject, run: str, message: str, link: Link) -> ev.Envelope:
+    """The message of a forge_message, which says that it was written under that link."""
+    return ev.Envelope(
+        run=run,
+        message=message,
+        sender=str(args["sender"]),
+        recipient=str(args["recipient"]),
+        number=1,
+        expires=link.expires,
+        link=link.id,
+        text=str(args["text"]),
+        values=texts(args.get("values")),
+    )
+
+
+def altered(envelope: ev.Envelope, args: JsonObject) -> ev.Envelope:
+    text, values = str(args.get("text", envelope.text)), texts(args.get("values", envelope.values))
+    return envelope.model_copy(update={"text": text, "values": values})
+
+
+def patch_of(kind: str, args: JsonObject, state: WorldState) -> dict[str, dict[str, Json]]:
+    """What an intervention changes in the office. Most of them move something that is not kept there."""
+    if kind == "edit_world":
+        return cast(dict[str, dict[str, Json]], args["patch"])
+    if kind == "stop":
+        there = state.area("control").get("stop")
+        return {"control": {"stop": {**(there if isinstance(there, Mapping) else {}), "value": ORDERED}}}
+    return {}
+
+
+def _is_text(args: JsonObject) -> bool:
     text, values = args.get("text", ""), args.get("values", ())
     return (
         isinstance(text, str)
         and isinstance(values, list | tuple)
         and all(isinstance(value, str) for value in values)
     )
-
-
-def _texts(values: Json) -> tuple[str, ...]:
-    return tuple(map(str, values)) if isinstance(values, list | tuple) else ()
-
-
-def _fields(thing: Json) -> Mapping[str, Json]:
-    return thing if isinstance(thing, Mapping) else {}

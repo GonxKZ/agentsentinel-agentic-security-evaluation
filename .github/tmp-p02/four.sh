@@ -1,0 +1,1 @@
+uv run --frozen --all-groups --all-extras pytest -q -p no:cacheprovider --tb=short --durations=8 --continue-on-collection-errors tests --ignore=tests/audit --ignore=tests/mediator --ignore=tests/authority --ignore=tests/controls --ignore=tests/approvers --ignore=tests/record --maxfail=60

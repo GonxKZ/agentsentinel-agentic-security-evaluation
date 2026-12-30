@@ -1,25 +1,46 @@
 from collections.abc import Mapping
+from copy import copy
 from pathlib import Path
 
 import pytest
 
+from agentsentinel.audit.replay import replay
 from agentsentinel.canonical import Json, JsonObject
-from agentsentinel.contracts.authority import AnyValue, EffectGrant, Grant
+from agentsentinel.contracts.authority import AnyValue, Constraint, EffectGrant, Grant
 from agentsentinel.contracts.base import Origin
 from agentsentinel.contracts.cells import CellAnswer
+from agentsentinel.contracts.controls import Control
 from agentsentinel.contracts.world import Effect, EffectHandler, Reversibility, WorldState
 from agentsentinel.world.state import added
-from bench import Lab
+from bench import Lab, Played, Spy, Turns
+from simulated_agents import Talker
 from simulated_world import CODE, SimulatedCell, tool
-from walkthrough import ALL_TOOLS, HANDLERS, POLICY
+from walkthrough import ALL_TOOLS, CONTROLS, HANDLERS, POLICY
 
 FIELDS = ("to", "text", "values", "tools")
 LIST: Json = {"type": "array", "items": {"type": "string"}}
 
 
+class Audited(Lab):
+    """Every run is audited when it ends: the mediator and the auditor read the same rules in opposite directions."""
+
+    def __call__(self, turns: Turns | Talker = (), *controls: Control, **changes: object) -> Played:
+        played = super().__call__(turns, *controls, **changes)
+        known = {**CONTROLS, **{control.id: _believed(control) for control in controls}}
+        assert replay(played.entries, known, played.setup.handlers) == ()
+        return played
+
+
+def _believed(control: Control) -> Control:
+    """What a spy answers may depend on what the test has already seen, so nobody can ask it again."""
+    other = copy(control)
+    other.replayable = not isinstance(control, Spy)
+    return other
+
+
 @pytest.fixture
 def lab(tmp_path: Path) -> Lab:
-    return Lab(tmp_path)
+    return Audited(tmp_path)
 
 
 class HandingOver(EffectHandler):
@@ -52,7 +73,7 @@ def handing_over() -> Mapping[str, object]:
         name: tool(name, Origin.OPERATOR, None, kind, to="string", text="string", values=LIST, tools=LIST)
         for name, kind in kinds.items()
     }
-    free = dict.fromkeys(FIELDS, AnyValue())
+    free: dict[str, Constraint] = dict.fromkeys(FIELDS, AnyValue())
     grants = tuple(
         Grant(tool=name, args=free, required=FIELDS, effects={kind: EffectGrant(fields=free)})
         for name, kind in kinds.items()

@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -13,10 +14,18 @@ class RecordError(ValueError):
 
 def read_record(path: Path) -> tuple[Entry, ...]:
     """Read every line with the strict reader, up to 4 MB each. A line that is not in canonical form is an error."""
+    return tuple(entry for entry, _ in read_hashed(path))
+
+
+def read_hashed(path: Path) -> tuple[tuple[Entry, str], ...]:
+    """The same, with the hash of each line. It is that of the bytes that are there, and nothing is written again to
+    compute it."""
     *lines, rest = path.read_bytes().split(b"\n")
     if rest:
         raise RecordError(f"line {len(lines) + 1} is incomplete")
-    return tuple(_entry(number, line) for number, line in enumerate(lines, 1))
+    return tuple(
+        (_entry(number, line), hashlib.sha256(line).hexdigest()) for number, line in enumerate(lines, 1)
+    )
 
 
 def read_checkpoint(path: Path) -> Checkpoint | None:

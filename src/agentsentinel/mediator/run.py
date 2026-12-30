@@ -42,7 +42,8 @@ class Run:
         self.ended: Literal["limit", "stopped"] | None = None
         self.usage = Usage()
         self.at = self.started = setup.clock.now()
-        self.skipped = 0  # milliseconds that the scenario moved the clock
+        # milliseconds that no agent has spent: the jumps of the clock, and what somebody took to answer a question
+        self.skipped = 0
         plans = (step for plan in setup.case.sessions for step in plan.steps)
         seed = derive.signing_seed(setup.secret, "approver")
         self.approver = setup.approver.open(setup.folder, seed, (*plans, *setup.case.authorized))

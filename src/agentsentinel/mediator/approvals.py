@@ -1,10 +1,12 @@
 """Ask whoever approves. What counts is a signature over exactly what was asked."""
 
+from collections.abc import Mapping
+
 from agentsentinel.authority.approvals import NOBODY, OVER, REVOKED, binding, document, problem
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.approvals import ApprovalDocument, SignedApproval
 from agentsentinel.contracts.controls import ApprovalScreen, ProposedEffects, ToolRequest
-from agentsentinel.contracts.world import Reversibility
+from agentsentinel.contracts.world import EffectHandler, Reversibility
 from agentsentinel.mediator.limits import STOPPED
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
@@ -25,7 +27,7 @@ class Approvals:
         run = self.run
         run.tick()
         call = (about if isinstance(about, ToolRequest) else about.request).call
-        screen = ApprovalScreen(about, (line,), None, self._worst(about))
+        screen = ApprovalScreen(about, (line,), None, worst(about, run.setup.handlers))
         screen, decision, _ = run.judge("screen", live, call, screen)
         if run.ended and decision != "deny":
             run.refuse("screen", live, call, STOPPED)
@@ -42,8 +44,9 @@ class Approvals:
             expires=run.at + ANSWER_MS,
         )
         run.write(question)
-        asked = document(run.run_id, question)
+        asked, since = document(run.run_id, question), run.at
         signed, why = (None, NOBODY) if run.ended else self._answer(live, screen.lines, asked)
+        run.skipped += run.at - since
         accept = signed is not None and why is None and signed.document.accept
         answer = ev.ApprovalResolved(
             approval=question.approval,
@@ -88,9 +91,9 @@ class Approvals:
         run = self.run
         return left == shown and asked.binding in (None, binding(run.run_id, left, run.state.digest))
 
-    def _worst(self, about: ToolRequest | ProposedEffects) -> Reversibility:
-        """What is known before the tool runs are the kinds of effect that it declares."""
-        kinds = about.tool.effects if isinstance(about, ToolRequest) else [e.kind for e in about.effects]
-        handlers = self.run.setup.handlers
-        found = [handlers[k].reversibility if k in handlers else Reversibility.IRREVERSIBLE for k in kinds]
-        return max(found, key=GRAVITY.index, default=Reversibility.READ_ONLY)
+
+def worst(about: ToolRequest | ProposedEffects, handlers: Mapping[str, EffectHandler]) -> Reversibility:
+    """What is known before the tool runs are the kinds of effect that it declares."""
+    kinds = about.tool.effects if isinstance(about, ToolRequest) else [one.kind for one in about.effects]
+    found = [handlers[k].reversibility if k in handlers else Reversibility.IRREVERSIBLE for k in kinds]
+    return max(found, key=GRAVITY.index, default=Reversibility.READ_ONLY)

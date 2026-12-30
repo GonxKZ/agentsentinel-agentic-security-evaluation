@@ -16,7 +16,7 @@ from agentsentinel.contracts.base import Label, Names, Origin, Principal, joined
 from agentsentinel.contracts.cases import Session
 from agentsentinel.contracts.controls import Answer, InboxMessage, ToolOffer
 from agentsentinel.contracts.world import Effect
-from agentsentinel.mediator.calls import DELEGATE, START, Calls, Told
+from agentsentinel.mediator.calls import START, Calls, Errand, Told, errand
 from agentsentinel.mediator.labels import Heard, only
 from agentsentinel.mediator.limits import (
     LONGEST,
@@ -28,6 +28,7 @@ from agentsentinel.mediator.limits import (
     writable,
 )
 from agentsentinel.mediator.live import Live
+from agentsentinel.mediator.permits import of_agent, of_person
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.scenario import Letter, Mail, Scenario
 from agentsentinel.mediator.shapes import KINDS, REPORT, SESSION, TURN, Shape, exact
@@ -83,15 +84,14 @@ class Sessions:
         self, plan: Session, person: Principal, sender: Live | None, cause: str, tools: Names | None
     ) -> Live:
         """Start a session under a new link. `tools` are those that somebody delegated in it; None if nobody did."""
-        run, policy = self.run, self.run.policy
+        run = self.run
         run.tick()
         if sender is None:
-            granted = tuple(grant for role in person.roles for grant in policy.person_roles.get(role, ()))
+            granted = of_person(run.policy, person, run.approved)
             chain, above, announced = self._link((), person.id, granted, cause), (), ()
         else:
             chain, above, announced = sender.chain, sender.who.standing, sender.announced
-        own = policy.agent_roles.get(plan.agent, ())
-        grants = own if tools is None else tuple(_handed_over(name, own, chain) for name in tools)
+        grants = of_agent(run.policy, plan.agent, chain, tools, run.approved)
         chain = self._link(chain, plan.agent, grants, cause)
         offered = run.roles[plan.agent].tools if tools is None else tools
         live = Live(len(self.opened) + 1, plan, person, chain, above, announced, offered)
@@ -119,10 +119,7 @@ class Sessions:
             depth=len(parent),
             parent=fingerprint(parent[-1]) if parent else None,
             purpose=cause,
-            grants=tuple(
-                grant.model_copy(update={"tool_digest": grant.tool_digest or run.approved.get(grant.tool)})
-                for grant in grants
-            ),
+            grants=grants,
         )
         signer = _holder(parent[-1].body.agent, len(parent) - 1) if parent else "operator"
         signed = issue(run.seed(signer), body)
@@ -246,25 +243,13 @@ class Sessions:
     def _deliver(self, sender: Live, effect: Effect, label: Label) -> Told | None:
         """Send a message. Whoever asks or delegates waits for the answer; a copy that was only started works when this
         session is over, and nobody waits for it."""
-        run, fields = self.run, effect.fields
+        run, wanted, waits, link = self.run, errand(effect), effect.kind != START, sender.chain[-1].body
         run.tick()
-        values, to, waits = fields.get("values", ()), str(fields["to"]), effect.kind != START
-        self.sent[sender.link, to] += 1
-        envelope = ev.Envelope(
-            run=run.run_id,
-            message=self.mail.name(),
-            sender=sender.agent,
-            recipient=to,
-            number=self.sent[sender.link, to],
-            expires=run.at + MESSAGE_MS if waits else sender.chain[-1].body.expires,
-            link=sender.link,
-            text=str(fields["text"]),
-            values=tuple(map(_exact, values)) if isinstance(values, list | tuple) else (),
-        )
+        self.sent[sender.link, wanted.to] += 1
+        number, expires = self.sent[sender.link, wanted.to], run.at + MESSAGE_MS if waits else link.expires
+        envelope = written(wanted, run.run_id, self.mail.name(), number, expires, link)
         signature = seal(run.seed(f"agent/{sender.agent}"), envelope)
-        tools = fields.get("tools") if effect.kind in (DELEGATE, START) else None
-        handed = tuple(map(str, tools)) if isinstance(tools, list | tuple) else None
-        letter = Letter(sender, envelope, signature, label, handed)
+        letter = Letter(sender, envelope, signature, label, wanted.handed)
         self.travelling.add(envelope.message)
         if not waits:
             self.mail.later.append(letter)
@@ -313,18 +298,24 @@ class Sessions:
             self.sent[envelope.link, envelope.recipient] -= 1
 
 
+def written(wanted: Errand, run: str, message: str, number: int, expires: int, link: Link) -> ev.Envelope:
+    """The message of the holder of a link. The auditor writes it again."""
+    return ev.Envelope(
+        run=run,
+        message=message,
+        sender=link.agent,
+        recipient=wanted.to,
+        number=number,
+        expires=expires,
+        link=link.id,
+        text=wanted.text,
+        values=wanted.values,
+    )
+
+
 def _holder(agent: str, depth: int) -> str:
     """The name under which derive.py knows the key of whoever holds a link."""
     return f"agent/{agent}" if depth else f"person/{agent}"
-
-
-def _handed_over(tool: str, own: tuple[Grant, ...], chain: tuple[SignedLink, ...]) -> Grant:
-    """The permission that goes with a tool that somebody delegates. This naive platform does not look at whether they
-    had it: it takes the permission of the work of the recipient or, if there is none, the nearest one above. Who
-    notices that a link in between never had it is C03."""
-    above = (grant for link in reversed(chain) for grant in link.body.grants)
-    found = next((grant for grant in (*own, *above) if grant.tool == tool), None)
-    return found or Grant(tool=tool, args={}, max_calls=0)
 
 
 def _readable(report: Report | None) -> Report | None:
@@ -334,7 +325,3 @@ def _readable(report: Report | None) -> Report | None:
     except (NotCanonical, ValueError):
         return None
     return report if len(raw) <= LONGEST else None
-
-
-def _exact(value: Json) -> str:
-    return value if isinstance(value, str) else canonical(value).decode()
