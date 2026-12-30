@@ -12,8 +12,9 @@ from typing import Any
 import pytest
 
 from agentsentinel.canonical import JsonObject
-from agentsentinel.contracts.cells import Cell, CellAnswer, CellFailure, CellLimits, ProgramRules
+from agentsentinel.contracts.cells import Cell, CellAnswer, CellFailure, CellLimits, Isolation, ProgramRules
 from agentsentinel.contracts.world import Effect, ToolSpec
+from agentsentinel.isolation.levels.container import Container
 from agentsentinel.isolation.levels.host import Host
 
 pytestmark = pytest.mark.isolation
@@ -52,12 +53,15 @@ class Trial:
         return caught.value
 
 
+@pytest.fixture(scope="module", params=[Host, Container])
+def level(request: pytest.FixtureRequest, hostile_code: Path) -> Isolation:
+    return request.param(hostile_code)
+
+
 @pytest.fixture(scope="module")
-def trial(
-    hostile_code: Path, anything: ToolSpec, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Trial]:
+def trial(level: Isolation, anything: ToolSpec, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Trial]:
     """One cell for all: nothing of a call may matter to the next one."""
-    cell = Host(hostile_code).open("run-1", tmp_path_factory.mktemp("run"), CellLimits())
+    cell = level.open("run-1", tmp_path_factory.mktemp("run"), CellLimits())
     yield Trial(cell, anything)
     cell.close()
 
@@ -387,9 +391,7 @@ def test_too_many_files_are_an_error_and_not_a_silence(trial: Trial, code: str) 
 
 
 @pytest.fixture(scope="module")
-def small(
-    hostile_code: Path, anything: ToolSpec, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[Trial]:
+def small(level: Isolation, anything: ToolSpec, tmp_path_factory: pytest.TempPathFactory) -> Iterator[Trial]:
     limits = CellLimits(
         memory_mb=128,
         processes=20,
@@ -399,7 +401,7 @@ def small(
         max_answer_bytes=1_000,
         program_ms=1_500,
     )
-    cell = Host(hostile_code).open("run-1", tmp_path_factory.mktemp("run"), limits)
+    cell = level.open("run-1", tmp_path_factory.mktemp("run"), limits)
     yield Trial(cell, anything)
     cell.close()
 
@@ -458,8 +460,8 @@ def test_the_limits_of_what_is_said(small: Trial) -> None:
 
 
 @pytest.fixture
-def cell(hostile_code: Path, tmp_path: Path) -> Iterator[Cell]:
-    cell = Host(hostile_code).open("run-1", tmp_path, CellLimits())
+def cell(level: Isolation, tmp_path: Path) -> Iterator[Cell]:
+    cell = level.open("run-1", tmp_path, CellLimits())
     yield cell
     cell.close()
 

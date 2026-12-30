@@ -40,5 +40,7 @@ jobs:
             sudo install --mode 0644 "/usr/share/apparmor/extra-profiles/$profile" /etc/apparmor.d/
             sudo apparmor_parser --replace "/etc/apparmor.d/$profile"
           fi
+      - name: Download the image of the runner
+        run: docker compose --file src/agentsentinel/isolation/runner.yaml pull --quiet
       # an empty -m also takes the tests that make check leaves out
       - run: uv run --frozen pytest -m "" tests/isolation tests/sandbox

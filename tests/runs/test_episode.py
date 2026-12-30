@@ -27,7 +27,7 @@ from agentsentinel.contracts.models import (
 )
 from agentsentinel.isolation.choose import IsolationNotProven
 from agentsentinel.record.reader import read_checkpoint, read_record
-from agentsentinel.registries import AGENTS, CONTROLS, TOOLS
+from agentsentinel.registries import AGENTS, CONTROLS, ISOLATION, TOOLS
 from agentsentinel.runs.episode import run_episode
 from agentsentinel.signing import public_key
 from bench import Spy
@@ -97,7 +97,7 @@ def test_a_run_never_replaces_another(tmp_path: Path, pack: Pack) -> None:
 
 
 def test_without_a_proven_level_nothing_is_played(tmp_path: Path, pack: Pack) -> None:
-    with pytest.raises(IsolationNotProven):
+    with replaced(ISOLATION, {"inline": ISOLATION.get("inline")}), pytest.raises(IsolationNotProven):
         run_episode(pack, pack.cases[ATTACK], ARM.model_copy(update={"isolation": "auto"}), 0, tmp_path)
     assert list(tmp_path.iterdir()) == []
 

@@ -1,0 +1,26 @@
+# The only container where the code of a tool runs. compose.yaml has one for everybody, and where there is no bubblewrap
+# the container level starts one for each run. The Docker socket is never mounted, and nothing here has a network.
+services:
+  runner:
+    # the same as in the Dockerfile. It does not need anything of ours installed: the code comes in the folder
+    image: python:3.12-slim-trixie@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
+    pull_policy: ${AGENTSENTINEL_PULL:-missing}
+    entrypoint: [/usr/local/bin/python3, -I, -S, /shared/supervisor.py, /run/as]
+    init: true
+    network_mode: none
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ipc: none
+    cpus: 1
+    mem_limit: ${AGENTSENTINEL_MEMORY:-256}m
+    memswap_limit: ${AGENTSENTINEL_MEMORY:-256}m
+    pids_limit: ${AGENTSENTINEL_PROCESSES:-76}
+    tmpfs: ["/work:size=${AGENTSENTINEL_WORK:-64}m,mode=0700,uid=65534,gid=65534,noexec,nosuid,nodev"]
+    volumes:
+      - ${AGENTSENTINEL_CODE:-../sandbox}:/shared:ro
+      - ${AGENTSENTINEL_CONTROL:-control}:/run/as
+volumes:
+  control: # in memory, and only the runner writes in it
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,mode=0755,uid=65534,gid=65534"}
