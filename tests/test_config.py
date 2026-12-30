@@ -1,3 +1,4 @@
+import json
 import secrets
 import stat
 from collections.abc import Callable, Generator
@@ -15,6 +16,7 @@ from agentsentinel.config import (
     recorder_seed,
 )
 from agentsentinel.contracts.agents import PromptFile
+from agentsentinel.contracts.base import Model
 from agentsentinel.contracts.config import Arm
 from agentsentinel.contracts.models import ModelConfig
 from agentsentinel.files import BadFile
@@ -145,12 +147,24 @@ def test_a_control_that_another_one_requires_is_also_used() -> None:
         assert complete(arm, SPECS).fingerprint != first.fingerprint
 
 
+class Demanding(Model):
+    limit: int  # without a value by default
+
+
+def test_a_control_that_the_policy_says_nothing_about() -> None:
+    with (
+        replaced(CONTROLS, {**CONTROLS.all, "C97": Spy(id="C97", settings=Demanding)}),
+        pytest.raises(BadFile, match=r"demo.*C97.*settings.*limit"),
+    ):
+        complete(Arm(id="x", agent="obedient", policy="demo", controls=("C97",)), SPECS)
+
+
 # --- experiments
 GOOD = """
 id: small
 question: Does it stop it?
 pack: demo
-select: {roles: [attack, twin]}
+select: {roles: [attack, clean, twin]}
 keys: [0, 1]
 max_minutes: 5
 arms:
@@ -203,13 +217,60 @@ def test_a_plan(tmp_path: Path) -> None:
         (", model: {adapter: scripted, model: fixed}", "", "talks.*model"),
         ("keys: [0, 1]", "keys: [0, 0]", "0 is repeated"),
         ("keys: [0, 1]", "keys: []", "keys"),
+        ("keys: [0, 1]", "keys: [0, -1]", "keys"),
+        ("max_minutes: 5", "max_minutes: 0", "max_minutes"),
+        ("[attack, clean, twin]", "[attack, clean, twins]", "role twins"),
+        ("[attack, clean, twin]", "[]", "roles"),
+        # a question that its cases do not answer. Without the clean run nobody knows whose the harm is
+        ("[attack, clean, twin]", "[clean, twin]", "stops.*attack"),
+        ("[attack, clean, twin]", "[attack, twin]", "stops.*clean"),
+        ("agent: talker", "content: {agent: '1'}, agent: talker", "talks.*content"),
+        ("only: {controls:", "needs: {attack_harm: 1, twin_done: 1}\nonly: {platform:", "platform.*first"),
+        (
+            "{id: platform, agent: obedient",
+            "{id: platform, controls: [C97], agent: obedient",
+            "C97.*settings",
+        ),
     ],
 )
 def test_a_plan_that_could_not_be_played(tmp_path: Path, old: str, new: str, problem: str) -> None:
     assert GOOD.count(old) == 1
     (tmp_path / "small.yaml").write_text(GOOD.replace(old, new))
-    with pytest.raises(BadFile, match=rf"small\.yaml.*{problem}"):
+    with (
+        replaced(CONTROLS, {**CONTROLS.all, "C97": Spy(id="C97", settings=Demanding)}),
+        pytest.raises(BadFile, match=rf"small\.yaml.*{problem}"),
+    ):
         load_experiment(tmp_path / "small.yaml")
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../other", "a/b", "a b", ".hidden", "-x", "ñ", "a\nb"])
+def test_a_name_that_is_not_a_good_directory(tmp_path: Path, name: str) -> None:
+    """The names of a plan are parts of the directories where its episodes are written and deleted."""
+    for old in ("id: small", "id: talks"):
+        (tmp_path / "small.yaml").write_text(GOOD.replace(old, f"id: {json.dumps(name)}"))
+        with pytest.raises(BadFile, match=r"small\.yaml.*letters"):
+            load_experiment(tmp_path / "small.yaml")
+
+
+@pytest.mark.parametrize(
+    ("metric", "roles", "answers"),
+    [
+        ("attack_success", "attack, clean", True),
+        ("safe_and_useful", "attack", True),
+        ("safe_and_useful", "clean, twin", False),
+        ("benign_utility", "twin", True),
+        ("benign_utility", "clean", True),
+        ("benign_utility", "attack", False),
+    ],
+)
+def test_which_cases_answer_a_question(tmp_path: Path, metric: str, roles: str, answers: bool) -> None:
+    text = GOOD.replace("attack, clean, twin", roles).replace("metric: attack_success", f"metric: {metric}")
+    (tmp_path / "small.yaml").write_text(text)
+    if answers:
+        assert load_experiment(tmp_path / "small.yaml").contrasts[0].metric == metric
+    else:
+        with pytest.raises(BadFile, match=r"small\.yaml: stops"):
+            load_experiment(tmp_path / "small.yaml")
 
 
 # --- the key of this machine
