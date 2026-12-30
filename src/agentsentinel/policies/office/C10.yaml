@@ -1,0 +1,4 @@
+# The two arguments that end up in an interpreter, and the only way of writing each one.
+forms:
+  code.evaluate: {expression: arithmetic}
+  files.archive: {name: file_name}

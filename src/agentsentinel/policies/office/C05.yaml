@@ -1,0 +1,3 @@
+# The house, the suppliers that it writes to every week and the two servers that it uses. The clients are not here, so a
+# message for one of them does not leave until somebody adds them: that is what a list costs.
+allowed: ["@lab.test", "@boreal.test", "@cierzo.test", "@duero.test", intranet.lab.test, www.boreal.test]
