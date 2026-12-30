@@ -1,0 +1,26 @@
+name: Every commit of P04
+on:
+  push:
+    branches: ["tmp/P04-each"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+jobs:
+  commit:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ["b39cceeb431d2984336b4cfe84ac3fc198e1d3ea","17d1a94cd02d0aad0968a6fd599822692b2f79eb","838a8a730c7b4e284917a50cf7c622edc9538873","4d8ab363372fecc36f6f68b3229e5512c1c59db9","14b373c1605a3570f691bf5ccbaf5b9ae68dc830","b71882973b95157ed4424b45e41e959712955f56","0eec258714e149f6dd5ba7cfdeda0cbd893c4195"]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.sha }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: make check
