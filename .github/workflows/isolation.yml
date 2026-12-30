@@ -18,6 +18,9 @@ jobs:
         system: [ubuntu-26.04, ubuntu-24.04, ubuntu-26.04-arm]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # with pipefail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,5 +28,34 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update --quiet=2
+          sudo apt-get install --yes --quiet=2 --no-install-recommends bubblewrap apparmor-profiles
+      # Ubuntu 24.04 brings the profile that lets bubblewrap create user namespaces, but does not load it
+      - name: Let bubblewrap create its namespaces
+        run: |
+          profile=bwrap-userns-restrict
+          if [ ! -e "/etc/apparmor.d/$profile" ]; then
+            sudo install --mode 0644 "/usr/share/apparmor/extra-profiles/$profile" /etc/apparmor.d/
+            sudo apparmor_parser --replace "/etc/apparmor.d/$profile"
+          fi
+      - name: Download the image of the runner
+        run: docker compose --file src/agentsentinel/isolation/runner.yaml pull --quiet
       # an empty -m also takes the tests that make check leaves out
       - run: uv run --frozen pytest -m "" tests/isolation tests/sandbox
+      - name: Try every way out of both levels
+        run: |
+          uv run --frozen agentsentinel escape-test --out found
+          jq --exit-status --slurp \
+            'length == 2 and all(.open_inside == 0 and .open_outside >= 35 and (.doors | length) == 46)' found/*.json
+      - name: Do it from another container, without network and without the Docker socket
+        run: |
+          docker compose run --build --rm lab doctor --isolation container
+          docker compose down --volumes
+          test -z "$(docker ps --all --quiet --filter name=agentsentinel)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: isolation-${{ matrix.system }}
+          path: found

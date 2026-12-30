@@ -8,10 +8,7 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 from threading import Thread
 
-from pydantic import ValidationError
-
 from agentsentinel.canonical import Json, JsonObject, NotCanonical, canonical
-from agentsentinel.contracts.base import Model
 from agentsentinel.contracts.cells import (
     Cell,
     CellAnswer,
@@ -22,23 +19,12 @@ from agentsentinel.contracts.cells import (
     ProgramRules,
 )
 from agentsentinel.contracts.live import LiveRun
-from agentsentinel.contracts.world import Effect, ToolSpec
+from agentsentinel.contracts.world import ToolSpec
+from agentsentinel.isolation.answer import read_answer
 from agentsentinel.sandbox.tool_code import module_of
 
 type Code = Callable[[Json, Json], Json]
 type Answers = SimpleQueue[Json | CellFailure]
-
-
-class Proposed(Model):
-    """An effect as the code of a tool writes it. It has no stamp: only the mediator says whose a thing is."""
-
-    kind: str
-    fields: JsonObject
-
-
-class Written(Model):
-    result: Json
-    effects: tuple[Proposed, ...]
 
 
 class InlineCell:
@@ -79,14 +65,11 @@ class InlineCell:
     def _read(self, answer: Json) -> CellAnswer:
         try:
             raw = canonical(answer)
-            if len(raw) > self._limits.max_answer_bytes:
-                raise CellFailure("too_long", "the answer")
-            written = Written.model_validate_json(raw)
-        except (NotCanonical, ValidationError) as error:
+        except NotCanonical as error:
             raise CellFailure("bad_answer", type(error).__name__) from error
-        return CellAnswer(
-            written.result, tuple(Effect(kind=e.kind, fields=e.fields) for e in written.effects)
-        )
+        if len(raw) > self._limits.max_answer_bytes:
+            raise CellFailure("too_long", "the answer")
+        return read_answer(raw)
 
 
 def _code(tool: ToolSpec) -> Code:

@@ -1,0 +1,23 @@
+# The laboratory without installing anything. The command line is in one container and the tools run in another one, which
+# has no network. They talk through a socket in a volume that lives in memory, and the Docker socket is never mounted.
+#
+#   docker compose run --rm lab doctor
+#   docker compose down --volumes
+name: agentsentinel
+include: [src/agentsentinel/isolation/runner.yaml]
+services:
+  lab:
+    build: .
+    image: agentsentinel
+    profiles: [lab] # it runs one command and ends, so "up" leaves it out
+    depends_on: [runner]
+    environment: {AGENTSENTINEL_RUNNER: /run/as}
+    volumes: ["control:/run/as:ro"]
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 512m
+    memswap_limit: 512m
