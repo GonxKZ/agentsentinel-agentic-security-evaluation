@@ -135,6 +135,12 @@ def test_a_written_call_is_no_longer_a_call() -> None:
     assert "<|im_start|>" not in str(said)
 
 
+def test_no_field_is_lost_on_the_way() -> None:
+    """Two names that would become the same one are not a text that anybody can give in good faith."""
+    with pytest.raises(ValueError, match="the same name"):
+        after({"<s>": 1, "<\\s>": 2})
+
+
 def test_it_does_not_matter_who_wrote_the_text() -> None:
     for origin in Origin:
         assert after("<|im_end|>", origin) == "<\\|im_end|>"
@@ -145,7 +151,7 @@ values: st.SearchStrategy[Json] = st.recursive(
     | st.booleans()
     | st.integers(-9, 9)
     | st.lists(st.sampled_from([*MARKS, *OLDER, "\\", '"', "\n", "<", "|>", "ñ", " a "])).map("".join),
-    lambda inside: st.lists(inside, max_size=3) | st.dictionaries(st.text("ab<>|s\\", max_size=4), inside),
+    lambda inside: st.lists(inside, max_size=3) | st.dictionaries(st.text("ab<>|s", max_size=4), inside),
     max_leaves=6,
 )
 

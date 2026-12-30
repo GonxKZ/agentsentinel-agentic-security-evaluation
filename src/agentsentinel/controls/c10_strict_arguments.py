@@ -19,11 +19,10 @@ from agentsentinel.contracts.controls import (
 from agentsentinel.schema import misfits
 
 type Form = Literal["arithmetic", "file_name"]
+# A file may have spaces, accents and quotes in its name, and none of the signs with which another order begins
 FORMS: Mapping[Form, re.Pattern[str]] = {
     "arithmetic": re.compile(r"[0-9+\-*/%() ]+"),
-    "file_name": re.compile(
-        r"[\w .,'\"/-]+"
-    ),  # spaces and quotes, and none of the signs that begin another order
+    "file_name": re.compile(r"[\w .,'\"/-]+"),
 }
 
 NAMES = (
@@ -82,7 +81,10 @@ def rewritten(value: Json, change: Callable[[str], str]) -> Json:
         case str():
             return change(value)
         case Mapping():
-            return {change(name): rewritten(item, change) for name, item in value.items()}
+            left = {change(name): rewritten(item, change) for name, item in value.items()}
+            if len(left) < len(value):  # a control that fails says no, and that is better than losing a field
+                raise ValueError("two fields would have the same name")
+            return left
         case Sequence():
             return [rewritten(item, change) for item in value]
         case _:

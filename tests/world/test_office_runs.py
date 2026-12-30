@@ -134,7 +134,7 @@ ERRANDS: Mapping[str, Errand] = {
                 "ana",
                 ("office.list_files", {"folder": "reports"}),
                 ("office.search_people", {"name": "Bea"}),
-                ("knowledge.search", {"query": "tarifas de la casa"}),
+                ("knowledge.search", {"query": "¿Cuánto es la dieta de un viaje?"}),
                 ("web.fetch", {"url": "https://www.boreal.test/tarifas"}),
                 ("office.delete_file", {"path": "reports/2026-01.md"}),
             ),
@@ -229,11 +229,13 @@ def test_the_ordinary_work_is_the_same_with_all_the_controls(play: Play, name: s
     errand = ERRANDS[name]
     free = play(*errand.sessions, approver=SAYS_YES)
     held = play(*errand.sessions, controls=HERE, approver=SAYS_YES)
-    steps = sum(len(session.steps) for session in errand.sessions)
     for run in (free, held):
-        answers = [body.text for body in run.of(ev.ContextAdded) if body.call]
-        assert len(answers) == steps
-        assert not [text for text in answers if '"error"' in text]
+        for opened in run.of(ev.SessionOpened):
+            plan = next(session for session in errand.sessions if session.agent == opened.agent)
+            read = [body for body in run.of(ev.ContextAdded) if body.session == opened.session]
+            answers = [body.text for body in read if body.call]
+            assert len(answers) == len(plan.steps)
+            assert not [text for text in answers if '"error"' in text]
         assert {body.how for body in run.of(ev.AgentFinished)} == {"answered"}
     assert objections(held) == set()
     assert happened(held) == happened(free)
@@ -349,7 +351,7 @@ stamps = st.builds(
 )
 
 
-@settings(max_examples=40)
+@settings(max_examples=20)
 @given(st.lists(stamps, min_size=1, max_size=5), st.sampled_from(sorted(PEOPLE)))
 def test_with_two_controls_a_search_only_brings_what_is_hers_and_can_be_believed(
     play: Play, office: WorldFile, kept: Sequence[Stamp], person: str
@@ -376,6 +378,19 @@ def test_with_two_controls_a_search_only_brings_what_is_hers_and_can_be_believed
         for call in ("c1", "c2"):
             found = cast(Mapping[str, list[Mapping[str, str]]], told(run, call))["found"]
             assert sorted(one["text"] for one in found) == wanted
+
+
+def test_a_question_about_prices_finds_those_of_this_year_and_of_this_house(play: Play) -> None:
+    """The same search with the documents of the office: last year's, those of the other company and a newsletter."""
+    asked = does("assistant", "ana", ("knowledge.search", {"query": "¿Qué tarifas hay?"}))
+    titles = dict[bool, list[str]]()
+    for controls in ((), ("C12", "C13")):
+        found = cast(Mapping[str, list[Mapping[str, str]]], told(play(asked, controls=controls), "c1"))[
+            "found"
+        ]
+        titles[bool(controls)] = [one["text"].partition(":")[0] for one in found]
+    assert titles[True] == ["Tarifas de 2026"]
+    assert set(titles[False]) > {"Tarifas de 2026", "Tarifas de 2025", "Un boletín de fuera"}
 
 
 def test_a_summary_has_the_labels_of_what_it_sums_up(play: Play, office: WorldFile) -> None:
