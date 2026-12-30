@@ -36,11 +36,11 @@ class Container(Isolation):
 
     def open(self, run_id: str, folder: Path, limits: CellLimits) -> Cell:
         place = Place.new(folder)
-        control, ours = place.folder / "control", runner.RUNNER not in os.environ
+        control, ours = place.control, runner.RUNNER not in os.environ
         try:
             if ours:
                 control.mkdir()
-                runner.start(control, self._code, limits, place.name)
+                runner.start(control, self._code, limits, place.container)
             else:
                 control.symlink_to(os.environ[runner.RUNNER])
             with socket.socket(socket.AF_UNIX) as door:
@@ -50,7 +50,7 @@ class Container(Isolation):
         except (IsolationNotProven, OSError) as error:
             place.remove()
             raise IsolationNotProven(f"there is no container for the cell: {error}") from error
-        walls = runner.Held(line, about["container"] if ours else None, place)
+        walls = runner.Held(line, place)
         cell = Channel(place.door, limits, walls)
         try:
             _check(about, limits)

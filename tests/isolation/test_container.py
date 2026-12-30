@@ -117,7 +117,7 @@ def shared(
 ) -> Iterator[str]:
     """A runner that is already there, as in Compose."""
     control = tmp_path_factory.mktemp("runner")
-    runner.start(control, hostile_code, CellLimits(), "shared", once=False)
+    runner.start(control, hostile_code, CellLimits(), f"{live.family()}-shared", once=False)
     monkeypatch.setenv(runner.RUNNER, str(control))
     yield f"{live.family()}-shared"
     subprocess.run(["docker", "kill", f"{live.family()}-shared"], capture_output=True, check=True)
@@ -161,6 +161,10 @@ for number in range(1, 40):
             call.result(60)
     assert result(two, anything, "result = 'still here'") == "still here"
     one.close()
+    [place] = live.places()
+    assert runner.stop(place)
+    with pytest.raises(CellFailure, match="gone"):
+        result(two, anything, "result = 'still here'")
     two.close()
     assert running(container)
 

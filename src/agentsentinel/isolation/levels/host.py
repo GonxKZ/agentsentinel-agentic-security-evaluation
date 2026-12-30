@@ -96,7 +96,6 @@ class Host(Isolation):
         return cell
 
     def _line(self, place: Place, limits: CellLimits) -> list[str]:
-        name = family()
         properties = {
             "MemoryMax": f"{limits.memory_mb}M",
             "MemorySwapMax": 0,
@@ -106,9 +105,9 @@ class Host(Isolation):
             "RuntimeMaxSec": LONGEST,
             "TimeoutStopSec": 1,
         }
-        scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={name}.slice"]
+        scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--slice={family()}.slice"]
         scope += [
-            f"--unit={name}-{place.name}.scope",
+            f"--unit={place.scope}",
             *(f"--property={k}={v}" for k, v in properties.items()),
         ]
         system = ["--ro-bind", "/usr", "/usr", "--ro-bind-try", "/etc/alternatives", "/etc/alternatives"]

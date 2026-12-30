@@ -1,6 +1,7 @@
 """Where the cells of this user are, so that they can be stopped without asking whoever started them.
 
-<runtime>/agentsentinel/<cell>/  cell.sock, and "run", a link to the folder of the episode with its live.json"""
+<runtime>/agentsentinel/<cell>/  cell.sock, "run", which is a link to the folder of the episode with its live.json, and
+                                 "control", with the socket of the supervisor if the cell is in a container"""
 
 import os
 import re
@@ -10,6 +11,7 @@ import stat
 import tempfile
 import time
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +43,12 @@ def home() -> Path:
     return folder
 
 
+def slice_group() -> Path:
+    """The control group above those of all the cells of the host level."""
+    user = os.getuid()
+    return CGROUPS / f"user.slice/user-{user}.slice/user@{user}.service/{family()}.slice"
+
+
 @dataclass(frozen=True, slots=True)
 class Place:
     folder: Path
@@ -61,6 +69,30 @@ class Place:
         return self.folder / "cell.sock"
 
     @property
+    def control(self) -> Path:
+        """The folder of its supervisor, at the container level."""
+        return self.folder / "control"
+
+    @property
+    def level(self) -> str:
+        return "container" if self.control.is_symlink() or self.control.exists() else "host"
+
+    @property
+    def scope(self) -> str:
+        """The name of its control group, at the host level."""
+        return f"{family()}-{self.name}.scope"
+
+    @property
+    def container(self) -> str:
+        """The name of its container, when it is only for this run."""
+        return f"{family()}-{self.name}"
+
+    @property
+    def run(self) -> Path:
+        """The folder of the episode."""
+        return (self.folder / "run").readlink()
+
+    @property
     def live(self) -> Path:
         return self.folder / "run" / "live.json"
 
@@ -77,7 +109,9 @@ class Place:
             return None
 
     def remove(self) -> None:
-        self.live.unlink(missing_ok=True)
+        """Nothing fails here: when a run ends, what matters is that it has ended."""
+        with suppress(OSError):
+            self.live.unlink()
         shutil.rmtree(self.folder, ignore_errors=True)
 
 

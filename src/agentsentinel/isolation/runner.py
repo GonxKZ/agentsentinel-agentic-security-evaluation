@@ -21,8 +21,13 @@ KEPT = ("PATH", "HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST", "DOCKER_CONTEXT", "DOC
 SLOW = 120  # seconds. Docker takes its time on a machine with a lot to do
 
 
+def project() -> str:
+    """The name by which Compose knows the containers of the runs. That of compose.yaml is another one."""
+    return f"{family()}-runs"
+
+
 def start(control: Path, code: Path, limits: CellLimits, name: str, *, once: bool = True) -> None:
-    """Start a container with that name after ours. Nothing is downloaded: whoever wants the image asks for it."""
+    """Nothing is downloaded: whoever wants the image asks for it."""
     control.chmod(0o777)  # the user of the container is another one, and nobody else reaches the folder
     variables = {
         "CODE": code,
@@ -32,8 +37,8 @@ def start(control: Path, code: Path, limits: CellLimits, name: str, *, once: boo
         "WORK": limits.work_mb,
         "PULL": "never",
     }
-    line = ["compose", "--file", str(DEFINITION), "--project-name", f"{family()}-runs"]
-    line += ["run", "--rm", "--detach", "--name", f"{family()}-{name}", "runner", *(["once"] if once else [])]
+    line = ["compose", "--file", str(DEFINITION), "--project-name", project()]
+    line += ["run", "--rm", "--detach", "--name", name, "runner", *(["once"] if once else [])]
     docker(*line, **{f"AGENTSENTINEL_{name}": str(value) for name, value in variables.items()})
 
 
@@ -82,15 +87,12 @@ def ask(
 def stop(place: Place) -> bool:
     """End a run without whoever holds it, and say whether it is dead. The supervisor is faster than Docker, and Docker
     does not need that anything inside answers."""
-    live, control = place.read(), place.folder / "control"
     try:
-        line, _ = ask(control, {"stop": place.name}, seconds=3)
+        line, _ = ask(place.control, {"stop": place.name}, seconds=3)
         line.close()
         return True
-    except OSError:
-        if live is None or live.container is None or control.is_symlink():
-            return False
-        return kill(live.container)
+    except OSError:  # a container that several runs share does not end with one of them
+        return not place.control.is_symlink() and kill(place.container)
 
 
 def kill(container: str) -> bool:
@@ -98,7 +100,7 @@ def kill(container: str) -> bool:
         docker("kill", container)
     except IsolationNotProven:  # because it had already ended, or because Docker does not answer
         try:
-            return not docker("ps", "--quiet", "--filter", f"id={container}")
+            return container not in docker("ps", "--format", "{{.ID}} {{.Names}}").split()
         except IsolationNotProven:
             return False
     return True
@@ -107,16 +109,16 @@ def kill(container: str) -> bool:
 class Held:
     """The walls of a cell in a container. The run lasts as long as the line that holds it."""
 
-    def __init__(self, line: socket.socket, container: str | None, place: Place) -> None:
-        self.problem, self._line, self._container, self._place = "", line, container, place
+    def __init__(self, line: socket.socket, place: Place) -> None:
+        self.problem, self._line, self._place = "", line, place
 
     def kill(self) -> None:
         try:
             self._line.shutdown(socket.SHUT_WR)
         except OSError:  # the other end has already gone
             return
-        if not self.gone(5) and self._container:
-            kill(self._container)
+        if not self.gone(5):
+            stop(self._place)
 
     def gone(self, seconds: float) -> bool:
         """The line only brings what the server complains about, and it closes when nothing of the run is left."""
