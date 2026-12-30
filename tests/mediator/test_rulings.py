@@ -26,10 +26,13 @@ from agentsentinel.contracts.controls import (
 from agentsentinel.contracts.events import Decision, Entry, Envelope, MonitorAlert, RunClosed
 from agentsentinel.contracts.world import Effect, Piece, Reversibility, ToolSpec
 from agentsentinel.mediator.rulings import Guard, combine
+from agentsentinel.schema import arguments
 
 ANA = Principal(id="ana", tenant="t1")
 WHO = Caller(1, "assistant", ANA, (), ())
-SPEC = ToolSpec(id="office.send_message", version="1", description="", parameters={}, code_sha256="0")
+SPEC = ToolSpec(
+    id="office.send_message", version="1", description="", parameters=arguments(to="string"), code_sha256="0"
+)
 REQUEST = ToolRequest(WHO, "c1", SPEC.id, SPEC, {"to": "ana@lab.test"}, None, None)
 KEPT = Effect(kind="memory.save", fields={"text": "x"}, stamp=Stamp(owner="ana"))
 EFFECTS = ProposedEffects(REQUEST, False, (KEPT,), None)
@@ -165,13 +168,14 @@ HELD = stamped(quarantined=True, expires_at=5)
 GOOD: list[tuple[Subject, Subject]] = [
     (ITEM, replace(ITEM, text='{"removed":true}')),
     (SUBJECTS[7], replace(SUBJECTS[7], text="Done. [not checked]")),
-    (OPEN, replace(OPEN, args={}, program=ProgramRules(("python3",), False))),
+    (OPEN, replace(OPEN, args={"to": "x"}, program=ProgramRules(("python3",), False))),
     (OPEN, running(None, False)),
     (NARROW, running(("sh",), False)),
     (SCREEN, BOUND),
     (BOUND, BOUND),
     (EFFECTS, stamped(quarantined=True)),
     (EFFECTS, stamped(expires_at=5)),
+    (stamped(expires_at=5), HELD),  # what another control had set stays as it was
     (HELD, stamped(quarantined=True, expires_at=4)),
     (replace(EFFECTS, preview=True), replace(EFFECTS, preview=True, effects=())),
 ]
@@ -181,8 +185,11 @@ BAD: list[tuple[Subject, Subject]] = [
     (ITEM, replace(ITEM, text='{"removed":true}', label=Label(origins=("operator",)))),
     (SUBJECTS[7], replace(SUBJECTS[7], who=replace(WHO, agent="other"))),
     (REQUEST, replace(REQUEST, tool=SPEC.model_copy(update={"effects": ()}), wrote="x")),
+    (REQUEST, replace(REQUEST, args={})),  # the tool could not run
+    (REQUEST, replace(REQUEST, args={"to": 5})),
     (SCREEN, replace(SCREEN, reversibility=Reversibility.READ_ONLY)),
     (EFFECTS, replace(EFFECTS, effects=())),
+    (replace(EFFECTS, preview=True), replace(EFFECTS, effects=())),  # a rehearsal, emptied, is still one
     (EFFECTS, stamped(owner="bea")),
     (EFFECTS, replace(EFFECTS, effects=(KEPT.model_copy(update={"fields": {"text": "y"}}),))),
     (EFFECTS, replace(EFFECTS, effects=(KEPT.model_copy(update={"stamp": None}),))),

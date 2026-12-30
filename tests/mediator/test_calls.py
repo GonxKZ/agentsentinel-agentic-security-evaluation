@@ -213,6 +213,8 @@ def test_some_tools_always_ask(lab: Lab) -> None:
     assert lab([asks(SEND, LETTER)], tools=tools).of(ev.ToolExecuted) == []
     approver = APPROVERS.get("accept_all")
     assert len(lab([asks(SEND, LETTER)], tools=tools, approver=approver).of(ev.ToolExecuted)) == 1
+    refusing = only(ProposedEffects, Ruling("deny", ("C99.why",)))
+    assert lab([asks(SEND, LETTER)], refusing, tools=tools, approver=approver).of(ev.ApprovalRequested) == []
 
 
 def test_whoever_approves_reads_what_the_agent_says_unless_a_control_draws_the_screen(lab: Lab) -> None:

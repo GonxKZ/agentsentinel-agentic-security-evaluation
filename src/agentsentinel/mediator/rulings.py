@@ -22,6 +22,7 @@ from agentsentinel.contracts.events import Decision, Entry
 from agentsentinel.contracts.world import Effect
 from agentsentinel.mediator.limits import LONGEST, LONGEST_CHANGE
 from agentsentinel.mediator.shapes import NOTICES, RULING, exact
+from agentsentinel.schema import misfits
 
 ORDER: tuple[Decision, ...] = ("allow", "modify", "ask", "deny")
 
@@ -95,6 +96,7 @@ def _may_become(old: Subject, new: Subject | None) -> bool:
         case ToolRequest(), ToolRequest():
             return (
                 _fits(new.args)
+                and not _wrong(new)
                 and _allows_no_more(new.program, old.program)
                 and replace(new, args=old.args, program=old.program) == old
             )
@@ -122,6 +124,12 @@ def _fits(value: Json, most: int = LONGEST_CHANGE) -> bool:
         return len(canonical(value)) <= most
     except NotCanonical:
         return False
+
+
+def _wrong(request: ToolRequest) -> tuple[str, ...]:
+    """What would have made the call fail if the agent had asked for it."""
+    found = misfits(request.tool.parameters, request.args)
+    return tuple(code for code in found if not code.startswith("extra:"))
 
 
 def _is_json(text: str) -> bool:

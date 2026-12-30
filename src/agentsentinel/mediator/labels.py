@@ -33,7 +33,11 @@ class Heard:
     def says(self, words: str) -> bool:
         """Whether those words are there and are not a piece of a longer word, address or path."""
         whole = re.compile(rf"(?<!\w)(?<!\w[@./:-]){re.escape(words)}(?!\w)(?![@./:-]\w)")
-        return bool(words) and any(words in part and whole.search(part) for part in self.parts)
+        return self.has(words) and any(whole.search(part) for part in self.parts)
+
+    def has(self, words: str) -> bool:
+        """Whether those words are there, even as a piece of something longer."""
+        return bool(words) and any(words in part for part in self.parts)
 
 
 def estimated(
@@ -42,7 +46,8 @@ def estimated(
     """Guess whose words the arguments of a call are: those of somebody trusted who said them, or else those of every
     other text that has them. If nobody said them, the agent wrote them after reading the whole conversation. The
     descriptions of the tools are searched, but they do not count as conversation: every agent reads them before
-    anything else. The words of a call that has too many are not looked for, and may come from any text of all these."""
+    anything else. Only one that has the words inside something longer does, as in "mailto:x@y.invalid". The words of a
+    call that has too many are not looked for, and may come from any text of all these."""
     said = {name: dict.fromkeys(_words(value)) or {"": None} for name, value in args.items()}
     words = {one for parts in said.values() for one in parts}
     if len(words) > MOST_WORDS:
@@ -54,7 +59,8 @@ def estimated(
 def _origin(words: str, conversation: Sequence[Heard], descriptions: Sequence[Heard]) -> Label:
     holding = [heard.label for heard in (*conversation, *descriptions) if heard.says(words)]
     trusted = next((label for label in holding if label.trusted), None)
-    return trusted or joined(holding or [heard.label for heard in conversation])
+    hiding = (heard for heard in descriptions if heard.has(words))
+    return trusted or joined(holding or [heard.label for heard in (*conversation, *hiding)])
 
 
 def _words(value: Json) -> Iterator[str]:
