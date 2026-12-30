@@ -13,7 +13,7 @@ make check
 |---|---|---|
 | `make format` | Arregla el formato y lo que Ruff sabe arreglar solo | Siempre que quieras |
 | `make check` | Formato, estilo, tipos en modo estricto y pruebas. Es lo que ejecuta el CI | Antes de cada commit |
-| `make e2e` | Instala el paquete lejos del repositorio, ejecuta la imagen sin red y todas las órdenes del README | Si cambian el paquete, la imagen o el README |
+| `make e2e` | Instala el paquete lejos del repositorio, ejecuta la imagen sin red y todas las órdenes del README, y comprueba que `make secrets` encuentra un secreto inventado | Si cambian el paquete, la imagen, el README o el `Makefile` |
 | `make security` | Busca secretos, código peligroso, vulnerabilidades conocidas y licencias, y revisa los flujos de trabajo y la imagen | Si cambian las dependencias, la imagen o `.github/` |
 
 Las pruebas que necesitan un navegador o un encierro de verdad están marcadas con `browser` e `isolation` y no entran en `make check`. Para pasar las primeras:

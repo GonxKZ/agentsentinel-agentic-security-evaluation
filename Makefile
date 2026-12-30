@@ -1,7 +1,10 @@
 RUN = uv run --frozen --all-groups --all-extras
 
 # By their digest, so that they are the same here and in CI. Dependabot does not look here: they are updated by hand
-IN_DOCKER = docker run --rm --memory 3g --volume "$(CURDIR):/repo:ro" --workdir /repo
+IN_DOCKER = docker run --rm --memory 3g --volume "$(CURDIR):/repo:ro" $(HISTORY) --workdir /repo
+# In a worktree the history is in another folder, and .git only says which. Without it gitleaks reads nothing and passes
+GIT_FOLDER = $(shell git rev-parse --path-format=absolute --git-common-dir)
+HISTORY = $(if $(GIT_FOLDER),--volume "$(GIT_FOLDER):$(GIT_FOLDER):ro")
 GITLEAKS = ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 SEMGREP = semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
 ACTIONLINT = rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
