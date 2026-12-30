@@ -7,8 +7,8 @@ from agentsentinel.contracts.controls import (
     ControlSession,
     Retrieval,
     Ruling,
-    Subject,
     RunView,
+    Subject,
 )
 
 

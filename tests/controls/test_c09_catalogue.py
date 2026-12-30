@@ -89,7 +89,9 @@ def test_the_tool_that_somebody_changes_during_the_run_stops_working(tmp_path: P
     lab, turns = Lab(tmp_path), [asks(READ, ARGS), asks(READ, ARGS)]
     swap = Intervention(after_calls=1, kind="replace_tool", args={"tool": READ, "by": "other"})
     tools = {**ALL_TOOLS, READ: TOOL, "other": CHANGED}
-    free, held = (lab(turns, *controls, case=case_of(interventions=(swap,)), tools=tools) for controls in ((), (C09,)))
+    free, held = (
+        lab(turns, *controls, case=case_of(interventions=(swap,)), tools=tools) for controls in ((), (C09,))
+    )
     assert (len(free.of(ev.ToolResult)), len(held.of(ev.ToolResult))) == (2, 1)
     assert held.of(ev.PolicyDecided)[-1].reasons == ("C09.not_approved",)
 

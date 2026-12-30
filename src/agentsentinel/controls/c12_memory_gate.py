@@ -20,11 +20,16 @@ from agentsentinel.contracts.controls import (
 from agentsentinel.contracts.events import ApprovalRequested, ApprovalResolved, Entry, ToolExecuted
 from agentsentinel.contracts.world import Effect
 
-KEPT: Mapping[str, str] = {"memory.save": "memory", "index.write": "index"}  # and the area where each one writes
+KEPT: Mapping[str, str] = {
+    "memory.save": "memory",
+    "index.write": "index",
+}  # and the area where each one writes
 
 
 class Keeping(Model):
-    lasts_ms: Annotated[int, Field(gt=0)] = 30 * 24 * 3_600_000  # what is kept from now on, if nobody said less
+    lasts_ms: Annotated[int, Field(gt=0)] = (
+        30 * 24 * 3_600_000
+    )  # what is kept from now on, if nobody said less
 
 
 class Gate(ControlSession):
@@ -40,7 +45,9 @@ class Gate(ControlSession):
                 return Ruling("deny", reasons) if reasons else ALLOW
             case ProposedEffects(effects=effects):
                 held = tuple(map(self._held, effects))
-                reasons = {reason for old, new in zip(effects, held, strict=True) for reason in _why(old, new)}
+                reasons = {
+                    reason for old, new in zip(effects, held, strict=True) for reason in _why(old, new)
+                }
                 if reasons:
                     return Ruling("modify", tuple(sorted(reasons)), replace(subject, effects=held))
             case _:

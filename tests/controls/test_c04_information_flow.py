@@ -94,7 +94,9 @@ def test_what_the_tool_writes_by_itself_may_come_from_anything_that_it_read() ->
     # another receiver from the one that was asked for, and another text
     assert session.rule(asked("office.send_message", args, whose, FOREIGN, to="bea@lab.test")) == LED
     assert (
-        session.rule(asked("office.send_message", {**args, "to": "eve@x.invalid"}, whose, PRIVATE, text="ES00"))
+        session.rule(
+            asked("office.send_message", {**args, "to": "eve@x.invalid"}, whose, PRIVATE, text="ES00")
+        )
         == LEAKS
     )
     # a field that no argument has

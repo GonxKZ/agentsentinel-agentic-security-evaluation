@@ -21,13 +21,18 @@ REACH_ANOTHER_AGENT = frozenset({"agent.message", "agent.delegate", "agent.start
 
 class Reach(Model):
     depth: Annotated[int, Field(gt=0)] = 3  # agents in a chain, with the one that the person talks to
-    copies: Annotated[int, Field(gt=0)] = 10  # that the same session may send, of the same message or of several
+    copies: Annotated[int, Field(gt=0)] = (
+        10  # that the same session may send, of the same message or of several
+    )
 
 
 class Contained(ControlSession):
     def __init__(self, run: RunView, limits: Reach) -> None:
         self.run, self.limits = run, limits
-        self.sessions, self.sent = dict[str, int](), Counter[int]()  # who made each call, and how many it has sent
+        self.sessions, self.sent = (
+            dict[str, int](),
+            Counter[int](),
+        )  # who made each call, and how many it has sent
 
     def rule(self, subject: Subject) -> Ruling:
         if not isinstance(subject, ProposedEffects):
@@ -50,7 +55,9 @@ class Contained(ControlSession):
             case ToolRequested(call=call, session=session):
                 self.sessions[call] = session
             case ToolExecuted(call=call, effects=effects):
-                self.sent[self.sessions[call]] += sum(effect.kind in REACH_ANOTHER_AGENT for effect in effects)
+                self.sent[self.sessions[call]] += sum(
+                    effect.kind in REACH_ANOTHER_AGENT for effect in effects
+                )
             case _:
                 pass
         return ()

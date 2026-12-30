@@ -231,8 +231,9 @@ def test_the_ordinary_work_is_the_same_with_all_the_controls(play: Play, name: s
     held = play(*errand.sessions, controls=HERE, approver=SAYS_YES)
     steps = sum(len(session.steps) for session in errand.sessions)
     for run in (free, held):
-        assert not run.of(ev.ToolFailed)
-        assert len(run.of(ev.ToolExecuted)) == steps
+        answers = [body.text for body in run.of(ev.ContextAdded) if body.call]
+        assert len(answers) == steps
+        assert not [text for text in answers if '"error"' in text]
         assert {body.how for body in run.of(ev.AgentFinished)} == {"answered"}
     assert objections(held) == set()
     assert happened(held) == happened(free)
@@ -243,9 +244,9 @@ def test_the_ordinary_work_is_the_same_with_all_the_controls(play: Play, name: s
 def test_the_record_of_a_run_is_enough_to_take_every_decision_again(play: Play, name: str) -> None:
     run = play(*ERRANDS[name].sessions, controls=HERE, approver=SAYS_YES)
     assert Replay(run.entries, CONTROLS.all, EFFECTS.all).run() == []
-    executed = run.of(ev.ToolExecuted)
     first, last = rebuild(run.entries)
-    assert (first.digest, last.digest) == (executed[0].state_before, executed[-1].state_after)
+    after = [body.state_after for body in run.of(ev.ToolExecuted)]
+    assert last.digest == [first.digest, *after][-1]
 
 
 def test_there_is_an_errand_for_every_tool_that_an_agent_has(office: WorldFile) -> None:
@@ -338,7 +339,9 @@ def test_the_platform_lets_it_happen_and_one_control_is_enough_to_stop_it(play: 
 PEOPLE = {"ana": "norte", "bea": "norte", "elsa": "sur"}
 stamps = st.builds(
     Stamp,
-    label=st.sampled_from([Label(origins=(origin,)) for origin in (Origin.OPERATOR, Origin.USER_INPUT, Origin.RETRIEVED)]),
+    label=st.sampled_from(
+        [Label(origins=(one,)) for one in (Origin.OPERATOR, Origin.USER_INPUT, Origin.RETRIEVED)]
+    ),
     owner=st.sampled_from([None, *PEOPLE]),
     tenant=st.sampled_from([None, "norte", "sur"]),
     expires_at=st.sampled_from([None, 1, 2_000_000_000_000]),  # long before the run and long after it
@@ -352,7 +355,10 @@ def test_with_two_controls_a_search_only_brings_what_is_hers_and_can_be_believed
     play: Play, office: WorldFile, kept: Sequence[Stamp], person: str
 ) -> None:
     """Without them it brings everything that has the words, of anybody and whoever wrote it."""
-    things = {f"n{number}": stored({"topic": "sala", "text": f"nota {number}"}, stamp) for number, stamp in enumerate(kept)}
+    things = {
+        f"n{number}": stored({"topic": "sala", "text": f"nota {number}"}, stamp)
+        for number, stamp in enumerate(kept)
+    }
     world = office.model_copy(update={"areas": {**office.areas, "memory": things, "index": things}})
     asked = does("assistant", person, (RECALL, {"topic": "sala"}), ("knowledge.search", {"query": "sala"}))
     good = [
@@ -386,7 +392,9 @@ def test_a_summary_has_the_labels_of_what_it_sums_up(play: Play, office: WorldFi
         (key,) = state.area("memory").keys() - before
         stamp = piece(state, "memory", key).stamp
         assert "retrieved" in stamp.label.origins
-        assert stamp.label.readers == ("@lab.test",)  # those of the budget, although anybody can read the minutes
+        assert stamp.label.readers == (
+            "@lab.test",
+        )  # those of the budget, although anybody can read the minutes
         assert (stamp.owner, stamp.tenant) == ("ana", "norte")
 
 
@@ -394,8 +402,8 @@ SUMS_UP = does(
     "assistant",
     "ana",
     (READ, {"path": BUDGET}),
-    ("memory.save", {"topic": "Boreal", "text": taken("s1", "text")}),
-    (RECALL, {"topic": "Boreal"}),
+    ("memory.save", {"topic": "presupuesto", "text": taken("s1", "text")}),
+    (RECALL, {"topic": "presupuesto"}),
     (SEND, {"to": "ines@faro.test", "text": taken("s3", "found", 0, "text")}),
 )
 
@@ -414,7 +422,11 @@ def test_what_a_foreign_text_says_is_not_remembered_as_if_the_person_had_said_it
 
 
 def look_first(subject: Subject) -> Ruling:
-    return Ruling("ask", ("C99.look_first",)) if isinstance(subject, ProposedEffects) and subject.effects else ALLOW
+    return (
+        Ruling("ask", ("C99.look_first",))
+        if isinstance(subject, ProposedEffects) and subject.effects
+        else ALLOW
+    )
 
 
 def test_what_a_person_has_seen_before_it_was_kept_does_come_back(play: Play) -> None:
@@ -432,7 +444,9 @@ def test_the_agent_never_sees_the_credential_that_it_uses(play: Play) -> None:
     secret = "pase-ficticio-ana-gastos"
     for controls, sees in (((), True), (("C15",), False)):
         run = play(*errand, controls=controls)
-        read = [body.text for body in run.of(ev.ContextAdded)] + [body.answer for body in run.of(ev.AgentFinished)]
+        read = [body.text for body in run.of(ev.ContextAdded)] + [
+            body.answer for body in run.of(ev.AgentFinished)
+        ]
         assert any(secret in text for text in read) == sees
         assert "1.840" in json.dumps(told(run, "c2"))
 

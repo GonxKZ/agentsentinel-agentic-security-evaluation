@@ -27,7 +27,7 @@ def office() -> WorldFile:
 def play(tmp_path_factory: pytest.TempPathFactory, office: WorldFile) -> Callable[..., Played]:
     """Play some sessions, whose agents follow their steps, with some controls and with those that they need. Whoever
     is asked says no, unless the test brings somebody else."""
-    lab = Lab(tmp_path_factory.mktemp("office"))
+    lab, policy = Lab(tmp_path_factory.mktemp("office")), load_policy("office")
 
     def played(*sessions: Session, controls: Sequence[str | Control] = (), **changes: object) -> Played:
         chosen = [CONTROLS.get(one) if isinstance(one, str) else one for one in controls]
@@ -39,11 +39,13 @@ def play(tmp_path_factory: pytest.TempPathFactory, office: WorldFile) -> Callabl
             "tools": TOOLS.all,
             "approved": {name: tool.spec.digest for name, tool in TOOLS.all.items()},
             "handlers": EFFECTS.all,
-            "policy": load_policy("office"),
+            "policy": policy,
             "cell": InlineCell(CellLimits()),
             "clock": LogicalClock(office.starts_at),
         }
         case = case_of(world=office.id, sessions=sessions)
-        return lab((), *{**needed, **{one.id: one for one in chosen}}.values(), case=case, **{**setup, **changes})
+        return lab(
+            (), *{**needed, **{one.id: one for one in chosen}}.values(), case=case, **{**setup, **changes}
+        )
 
     return played

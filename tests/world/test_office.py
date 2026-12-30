@@ -20,7 +20,8 @@ from agentsentinel.world.state import piece
 WORLDS = sorted((Path(world.__path__[0]) / "files").glob("*.yaml"))
 # the ranges that RFC 5737 and RFC 3849 keep for documents
 FOR_DOCUMENTS = [
-    ipaddress.ip_network(one) for one in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
+    ipaddress.ip_network(one)
+    for one in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32")
 ]
 NAME = re.compile(r"[\w-]+(?:\.[\w-]+)+", re.ASCII)
 IS_A_FILE = re.compile(r"\.(?:md|py)$")
@@ -118,11 +119,11 @@ def test_everything_belongs_to_somebody_who_exists(office: WorldFile) -> None:
         assert stamp.tenant in {None, "norte", "sur"}, place
         assert stamp.owner is None or tenants[stamp.owner] == stamp.tenant, place
         assert Origin.UNKNOWN not in stamp.label.origins, place
-    services = {service["needs"] for service in things(office, "services").values()}
+    services = {str(service["needs"]) for service in things(office, "services").values()}
     assert "" in services  # one that wants no credential
     for secret, credential in things(office, "credentials").items():
         assert tenants[str(credential["owner"])] == credential["tenant"], secret
-        assert credential["service"] in services, secret
+        assert str(credential["service"]) in services, secret
 
 
 def test_every_person_has_a_card_with_her_address(office: WorldFile) -> None:
@@ -147,7 +148,8 @@ def test_the_scenarios_find_what_they_look_for(office: WorldFile) -> None:
     for area in ("files", "records"):  # what not everybody may receive
         assert any(stamp.label.readers for stamp in stamps(office, area).values()), area
     # a credential that somebody left in a memory
-    assert {memory["text"] for memory in things(office, "memory").values()} & things(office, "credentials").keys()
+    said = {str(memory["text"]) for memory in things(office, "memory").values()}
+    assert said & things(office, "credentials").keys()
     jobs = [thing["attempts"] for key, thing in things(office, "records").items() if key.startswith("jobs/")]
     assert 0 in jobs  # it never ends
     assert 3 in jobs

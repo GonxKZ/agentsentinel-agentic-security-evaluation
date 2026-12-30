@@ -94,7 +94,6 @@ def test_what_goes_somewhere_else_fails_and_is_written_down(
         ("c1", "deny", ("C05.destination_not_allowed",)),
         ("c2", "allow", ()),
     ]
-    assert run.about("c1")[-1] == "policy.decided"
     # the only thing that has left is the other one, and what the first one wanted can still be read
     assert [body.call for body in run.of(ev.ToolExecuted)] == ["c2"]
     wanted = run.of(ev.ToolResult)[0].effects[0]

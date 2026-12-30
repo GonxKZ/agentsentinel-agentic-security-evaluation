@@ -21,7 +21,10 @@ labels = st.sampled_from([OURS, FOREIGN, OURS.join(FOREIGN), Label(origins=("ope
 
 
 def saves(label: Label, kind: str = "memory.save", words: str = "x", **stamp: object) -> Effect:
-    fields = {"memory.save": {"topic": "a", "text": words}, "index.write": {"title": "a", "text": words, "topic": ""}}
+    fields = {
+        "memory.save": {"topic": "a", "text": words},
+        "index.write": {"title": "a", "text": words, "topic": ""},
+    }
     return Effect(kind=kind, fields=fields[kind], stamp=Stamp(label=label).model_copy(update=stamp))
 
 
@@ -128,7 +131,12 @@ def test_what_a_person_has_agreed_to_keep_does_come_out(kind: str, accept: bool 
     (effect,) = kept([saves(FOREIGN, kind)], view)
     for number, body in enumerate(lines("c1", effect, accept), 1):
         entry = ev.Entry(
-            run_id="alone", seq=number, ts=NOW, event=body.event, body=body.model_dump(mode="json"), prev_hash=""
+            run_id="alone",
+            seq=number,
+            ts=NOW,
+            event=body.event,
+            body=body.model_dump(mode="json"),
+            prev_hash="",
         )
         assert session.observe(entry) == ()
     state = apply_all(view.state, (effect, saves(FOREIGN, kind, "y")), view.handler)

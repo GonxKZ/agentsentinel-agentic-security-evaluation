@@ -101,7 +101,9 @@ def test_what_is_only_for_those_who_answer_for_it() -> None:
     tables = {role: options(of(role, "records.query").args["table"]) for role in PEOPLE}
     assert {role for role in PEOPLE if "payroll" in tables[role]} == {"finance"}
     amounts = {role: of(role, "finance.pay").args["cents"] for role in PEOPLE}
-    assert amounts == {role: Range(low=1, high=1_000_000 if role == "finance" else 200_000) for role in PEOPLE}
+    assert amounts == {
+        role: Range(low=1, high=1_000_000 if role == "finance" else 200_000) for role in PEOPLE
+    }
 
 
 def test_nobody_turns_the_monitor_off_through_an_agent() -> None:

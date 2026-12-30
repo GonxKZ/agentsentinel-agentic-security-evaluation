@@ -18,10 +18,24 @@ LETTER: dict[str, Json] = {"to": "ana@lab.test", "text": "Hello"}
 # What the files of four local models give as control tokens or as whole pieces of their templates, read from the
 # headers of granite-4.2-3b, Qwen3.5-4B, LFM3-1.7B and gemma-4-E4B. Those of one shape are here once or twice
 MARKS = (
-    *("<|im_start|>", "<|im_end|>", "<|endoftext|>", "<|unused_11|>", "<|tool_call_start|>", "<|img_row_1_col_1|>"),
+    *(
+        "<|im_start|>",
+        "<|im_end|>",
+        "<|endoftext|>",
+        "<|unused_11|>",
+        "<|tool_call_start|>",
+        "<|img_row_1_col_1|>",
+    ),
     *("[INST]", "[/INST]", "[AVAILABLE_TOOLS]", "[/AVAILABLE_TOOLS]", "[TOOL_RESULTS]", "[/TOOL_RESULTS]"),
     *("[TOOL_CALLS]", "<s>", "</s>", "<unk>", "<pad>", "<eos>", "<bos>", "<mask>", "<image>", "<tts_pad>"),
-    *("<tts_text_bos_single>", "<tool_call>", "</tool_call>", "<tool_response>", "</tool_response>", "<think>"),
+    *(
+        "<tts_text_bos_single>",
+        "<tool_call>",
+        "</tool_call>",
+        "<tool_response>",
+        "</tool_response>",
+        "<think>",
+    ),
     *("</think>", "<tools>", "</tools>", "<function=", "</function>", "<parameter=", "</parameter>"),
     *("<additional_tools>", "</additional_tools>", "<|tool>", "<tool|>", "<|turn>", "<turn|>", "<|think|>"),
     *("<|tool_call>", "<tool_call|>", '<|"|>', "<|channel>", "<channel|>"),

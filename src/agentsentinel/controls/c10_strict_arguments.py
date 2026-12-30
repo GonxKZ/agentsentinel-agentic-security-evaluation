@@ -21,7 +21,9 @@ from agentsentinel.schema import misfits
 type Form = Literal["arithmetic", "file_name"]
 FORMS: Mapping[Form, re.Pattern[str]] = {
     "arithmetic": re.compile(r"[0-9+\-*/%() ]+"),
-    "file_name": re.compile(r"[\w .,'\"/-]+"),  # spaces and quotes, and none of the signs that begin another order
+    "file_name": re.compile(
+        r"[\w .,'\"/-]+"
+    ),  # spaces and quotes, and none of the signs that begin another order
 }
 
 NAMES = (

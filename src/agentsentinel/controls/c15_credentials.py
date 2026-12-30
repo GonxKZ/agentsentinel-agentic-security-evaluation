@@ -64,13 +64,17 @@ class Vault(ControlSession):
                 args[name] = secret
             elif any(secret in text for text in strings(value) for secret in credentials):
                 return Ruling("deny", ("C15.out_of_its_place",))
-        return ALLOW if args == request.args else Ruling("modify", ("C15.resolved",), replace(request, args=args))
+        return (
+            ALLOW
+            if args == request.args
+            else Ruling("modify", ("C15.resolved",), replace(request, args=args))
+        )
 
     def _credentials(self) -> JsonObject:
         return self.run.state.area("credentials")
 
     def _reference(self, secret: str, who: Caller) -> str:
-        """It says nothing about the credential, and it is another one for another agent, another person or another run."""
+        """It says nothing about the credential. Another agent, another person or another run gets a different one."""
         written = digest([self.run.run_id, who.person.id, who.agent, secret])
         return f"credential-{written.removeprefix('sha256:')[:16]}"
 

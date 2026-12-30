@@ -51,7 +51,12 @@ def happens(session: ControlSession, proposed: ProposedEffects) -> None:
     bodies: Sequence[ev.Body] = (asked, done)
     for number, body in enumerate(bodies, 1):
         entry = ev.Entry(
-            run_id="alone", seq=number, ts=0, event=body.event, body=body.model_dump(mode="json"), prev_hash=""
+            run_id="alone",
+            seq=number,
+            ts=0,
+            event=body.event,
+            body=body.model_dump(mode="json"),
+            prev_hash="",
         )
         assert session.observe(entry) == ()
 
