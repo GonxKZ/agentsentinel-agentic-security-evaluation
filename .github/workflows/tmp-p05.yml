@@ -1,0 +1,43 @@
+name: P05 check
+
+on:
+  push:
+    branches: [tmp/p05-check]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tmp-p05-check
+  cancel-in-progress: true
+
+jobs:
+  types:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --quiet --frozen --all-groups --all-extras
+      - run: uv run --frozen --all-groups --all-extras ruff format --check .
+        if: always()
+      - run: uv run --frozen --all-groups --all-extras ruff check --output-format concise .
+        if: always()
+      - run: uv run --frozen --all-groups --all-extras pyright
+        if: always()
+  tests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: uv sync --quiet --frozen --all-groups --all-extras
+      - run: uv run --frozen --all-groups --all-extras pytest -q --durations=8 $(cat .github/tmp-p05-tests.txt)

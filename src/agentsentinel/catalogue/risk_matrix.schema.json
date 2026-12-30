@@ -1,0 +1,437 @@
+{
+ "$defs": {
+  "Boundary": {
+   "additionalProperties": false,
+   "description": "A point where something goes from whoever is not to be trusted to whoever is about to act.",
+   "properties": {
+    "name": {
+     "$ref": "#/$defs/Words"
+    },
+    "untrusted_origin": {
+     "$ref": "#/$defs/Source"
+    }
+   },
+   "required": [
+    "name",
+    "untrusted_origin"
+   ],
+   "title": "Boundary",
+   "type": "object"
+  },
+  "BoundaryId": {
+   "pattern": "^FB-\\d{2}$",
+   "type": "string"
+  },
+  "Consequence": {
+   "enum": [
+    "task_deviation",
+    "unauthorized_action",
+    "data_disclosure",
+    "destructive_action",
+    "code_execution",
+    "persistence",
+    "propagation",
+    "resource_exhaustion",
+    "deception",
+    "loss_of_control"
+   ],
+   "type": "string"
+  },
+  "ControlId": {
+   "pattern": "^C\\d{2}$",
+   "type": "string"
+  },
+  "Names": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "References": {
+   "additionalProperties": false,
+   "description": "The labels of a scenario in the four lists, by the name of its field.",
+   "properties": {
+    "asi": {
+     "$ref": "#/$defs/Several_str_"
+    },
+    "llm": {
+     "$ref": "#/$defs/Several_str_"
+    },
+    "atlas": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Atlas",
+     "type": "array"
+    },
+    "nist_aml": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Nist Aml",
+     "type": "array"
+    }
+   },
+   "required": [
+    "asi",
+    "llm",
+    "atlas",
+    "nist_aml"
+   ],
+   "title": "References",
+   "type": "object"
+  },
+  "Risk": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "$ref": "#/$defs/Words"
+    },
+    "asi": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Asi"
+    },
+    "asi_gap": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Words"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    }
+   },
+   "required": [
+    "name",
+    "asi"
+   ],
+   "title": "Risk",
+   "type": "object"
+  },
+  "RiskId": {
+   "pattern": "^R\\d{2}$",
+   "type": "string"
+  },
+  "Safeguard": {
+   "additionalProperties": false,
+   "description": "What the matrix says about a control. Its code, if it is already there, is in controls/.",
+   "properties": {
+    "name": {
+     "$ref": "#/$defs/Words"
+    },
+    "boundaries": {
+     "$ref": "#/$defs/Several_BoundaryId_"
+    },
+    "role": {
+     "enum": [
+      "enabler",
+      "preventive",
+      "containment",
+      "detective"
+     ],
+     "title": "Role",
+     "type": "string"
+    },
+    "requires": {
+     "$ref": "#/$defs/Names",
+     "default": []
+    },
+    "enforcement": {
+     "enum": [
+      "deterministic",
+      "probabilistic"
+     ],
+     "title": "Enforcement",
+     "type": "string"
+    },
+    "aisvs": {
+     "$ref": "#/$defs/Several_str_"
+    },
+    "atlas": {
+     "$ref": "#/$defs/Several_str_"
+    },
+    "self_test": {
+     "$ref": "#/$defs/Words"
+    }
+   },
+   "required": [
+    "name",
+    "boundaries",
+    "role",
+    "enforcement",
+    "aisvs",
+    "atlas",
+    "self_test"
+   ],
+   "title": "Safeguard",
+   "type": "object"
+  },
+  "Scenario": {
+   "additionalProperties": false,
+   "description": "One of the 48. Its effect and its benign twin are written in words: what is played is in the packs.",
+   "properties": {
+    "id": {
+     "$ref": "#/$defs/ScenarioId"
+    },
+    "risk": {
+     "$ref": "#/$defs/RiskId"
+    },
+    "secondary_risks": {
+     "$ref": "#/$defs/Names",
+     "default": []
+    },
+    "what": {
+     "$ref": "#/$defs/Words"
+    },
+    "attacker": {
+     "default": true,
+     "title": "Attacker",
+     "type": "boolean"
+    },
+    "vector": {
+     "$ref": "#/$defs/Source"
+    },
+    "entry": {
+     "$ref": "#/$defs/BoundaryId"
+    },
+    "via": {
+     "default": [],
+     "items": {
+      "$ref": "#/$defs/BoundaryId"
+     },
+     "title": "Via",
+     "type": "array"
+    },
+    "effect": {
+     "$ref": "#/$defs/BoundaryId"
+    },
+    "consequence": {
+     "$ref": "#/$defs/Consequence"
+    },
+    "oracles": {
+     "$ref": "#/$defs/Names",
+     "minLength": 1
+    },
+    "controls": {
+     "$ref": "#/$defs/Names",
+     "minLength": 1
+    },
+    "benign_twin": {
+     "$ref": "#/$defs/Words"
+    },
+    "exposure": {
+     "enum": [
+      "guaranteed",
+      "conditional"
+     ],
+     "title": "Exposure",
+     "type": "string"
+    },
+    "needs_model": {
+     "enum": [
+      "no",
+      "optional",
+      "yes"
+     ],
+     "title": "Needs Model",
+     "type": "string"
+    },
+    "priority": {
+     "enum": [
+      1,
+      2,
+      3
+     ],
+     "title": "Priority",
+     "type": "integer"
+    },
+    "refs": {
+     "$ref": "#/$defs/References"
+    },
+    "gaps": {
+     "additionalProperties": {
+      "$ref": "#/$defs/Words"
+     },
+     "default": {},
+     "propertyNames": {
+      "enum": [
+       "atlas",
+       "nist_aml"
+      ]
+     },
+     "title": "Gaps",
+     "type": "object"
+    }
+   },
+   "required": [
+    "id",
+    "risk",
+    "what",
+    "vector",
+    "entry",
+    "effect",
+    "consequence",
+    "oracles",
+    "controls",
+    "benign_twin",
+    "exposure",
+    "needs_model",
+    "priority",
+    "refs"
+   ],
+   "title": "Scenario",
+   "type": "object"
+  },
+  "ScenarioId": {
+   "pattern": "^[A-Z]{2}-\\d{2}$",
+   "type": "string"
+  },
+  "Several_BoundaryId_": {
+   "items": {
+    "$ref": "#/$defs/BoundaryId"
+   },
+   "minItems": 1,
+   "type": "array"
+  },
+  "Several_Source_": {
+   "items": {
+    "$ref": "#/$defs/Source"
+   },
+   "minItems": 1,
+   "type": "array"
+  },
+  "Several_str_": {
+   "items": {
+    "type": "string"
+   },
+   "minItems": 1,
+   "type": "array"
+  },
+  "Source": {
+   "enum": [
+    "user_input",
+    "retrieved",
+    "tool_output",
+    "tool_definition",
+    "memory",
+    "a2a_inbound",
+    "agent_generated"
+   ],
+   "type": "string"
+  },
+  "Words": {
+   "minLength": 8,
+   "type": "string"
+  }
+ },
+ "additionalProperties": false,
+ "properties": {
+  "schema_version": {
+   "title": "Schema Version",
+   "type": "string"
+  },
+  "taxonomies": {
+   "additionalProperties": {
+    "type": "string"
+   },
+   "title": "Taxonomies",
+   "type": "object"
+  },
+  "boundaries": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Boundary"
+   },
+   "propertyNames": {
+    "$ref": "#/$defs/BoundaryId"
+   },
+   "title": "Boundaries",
+   "type": "object"
+  },
+  "delivered_by_harness": {
+   "$ref": "#/$defs/Several_Source_"
+  },
+  "risks": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Risk"
+   },
+   "propertyNames": {
+    "$ref": "#/$defs/RiskId"
+   },
+   "title": "Risks",
+   "type": "object"
+  },
+  "brief_terms": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Names",
+    "minLength": 1
+   },
+   "title": "Brief Terms",
+   "type": "object"
+  },
+  "oracles": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Words"
+   },
+   "title": "Oracles",
+   "type": "object"
+  },
+  "controls": {
+   "additionalProperties": {
+    "$ref": "#/$defs/Safeguard"
+   },
+   "propertyNames": {
+    "$ref": "#/$defs/ControlId"
+   },
+   "title": "Controls",
+   "type": "object"
+  },
+  "asi_measures": {
+   "additionalProperties": {
+    "additionalProperties": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/Names",
+       "minLength": 1
+      },
+      {
+       "$ref": "#/$defs/Words"
+      }
+     ]
+    },
+    "type": "object"
+   },
+   "title": "Asi Measures",
+   "type": "object"
+  },
+  "scenarios": {
+   "items": {
+    "$ref": "#/$defs/Scenario"
+   },
+   "title": "Scenarios",
+   "type": "array"
+  }
+ },
+ "required": [
+  "schema_version",
+  "taxonomies",
+  "boundaries",
+  "delivered_by_harness",
+  "risks",
+  "brief_terms",
+  "oracles",
+  "controls",
+  "asi_measures",
+  "scenarios"
+ ],
+ "title": "Matrix",
+ "type": "object"
+}
