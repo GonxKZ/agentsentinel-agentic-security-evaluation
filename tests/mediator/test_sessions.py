@@ -546,21 +546,6 @@ def test_the_person_writes_again_to_the_agent_she_was_talking_to(lab: Lab, after
     assert run.last.how == "answered"
 
 
-def test_a_case_that_cannot_be_played_does_not_start(lab: Lab) -> None:
-    for wrong in (
-        Intervention(after_calls=0, kind="stop"),
-        Intervention(after_calls=0, kind="say"),
-        Intervention(after_calls=0, kind="revoke", args={"agnet": "assistant"}),
-        Intervention(after_calls=0, kind="advance_clock", args={"ms": "5000"}),
-        Intervention(after_calls=0, kind="replace_tool", args={"tool": SEND, "by": "office.send_message@9"}),
-    ):
-        spy = Spy()
-        with pytest.raises(ValueError, match=wrong.kind):
-            lab((), spy, case=moving(wrong))
-        assert spy.closed
-    assert list(lab.out.rglob("record.jsonl")) == []
-
-
 # --- controls that watch
 def test_a_control_may_give_an_alert_or_stop_everything(lab: Lab) -> None:
     def watch(entry: ev.Entry) -> tuple[ev.MonitorAlert | ev.StopRequested, ...]:

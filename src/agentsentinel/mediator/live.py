@@ -17,6 +17,7 @@ class Live:
     chain: tuple[SignedLink, ...]
     above: tuple[Standing, ...]  # the agents that led here
     announced: Names
+    tools: Names  # those that it is offered: of its work or, if somebody delegated in it, the ones they said
     exposed: bool = False  # it has received a text that is not trusted
     conversation: list[Heard] = field(default_factory=list[Heard])
     descriptions: list[Heard] = field(default_factory=list[Heard])

@@ -12,6 +12,7 @@ from agentsentinel.signing import is_signed, public_key, sign
 KIND = "approval"
 NOBODY = "nobody_answered"
 REVOKED = "revoked"  # the permission was taken back while the question was open
+OVER = "run_is_over"
 
 
 def binding(run: str, about: ToolRequest | ProposedEffects, state: str) -> str:

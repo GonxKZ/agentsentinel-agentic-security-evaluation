@@ -1,8 +1,10 @@
 """A run while it is played: its state, its record and the controls that watch it."""
 
+import time
 from typing import Literal
 
 from agentsentinel import derive
+from agentsentinel.authority.orders import Orders
 from agentsentinel.canonical import Json, canonical
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.base import Label, Origin
@@ -18,6 +20,8 @@ from agentsentinel.signing import public_key
 
 WITHHELD = '{"withheld":true}'
 ALWAYS_WRITTEN = ("request", "preview", "effects")  # the other decisions, only if somebody objects
+GRACE_S = 1.0  # whoever stops a run kills it first, and leaves the order afterwards
+LOOK_AGAIN_S = 0.02
 
 
 class Run:
@@ -42,6 +46,7 @@ class Run:
         plans = (step for plan in setup.case.sessions for step in plan.steps)
         seed = derive.signing_seed(setup.secret, "approver")
         self.approver = setup.approver.open(setup.folder, seed, (*plans, *setup.case.authorized))
+        self.orders = Orders(setup.folder)
         self._record: RecordWriter | None = None
         self._entries = 0
         self._guards = list[Guard]()
@@ -83,6 +88,7 @@ class Run:
 
     def finish(self) -> None:
         assert self._record is not None
+        self.obey()  # what arrives later finds the record closed
         self.tick()
         self._record.add(ev.RunClosed(entries=self._entries + 1), self.at)
         self._record.close(self.at)
@@ -91,8 +97,45 @@ class Run:
         for guard in self._guards:
             guard.close()
 
+    def seed(self, holder: str) -> bytes:
+        """The private key of somebody of this run. The model never sees it: what signs is the program that runs it."""
+        return derive.signing_seed(self.setup.secret, holder)
+
     def key(self, holder: str) -> str:
-        return public_key(derive.signing_seed(self.setup.secret, holder))
+        return public_key(self.seed(holder))
+
+    # orders from outside
+    def obey(self) -> int:
+        """Do what somebody has ordered since the last time, and return how many orders there were. It is never called
+        between the last decision about a call and its effects: that decision has to know everything."""
+        assert self._record is not None
+        obeyed = 0
+        for receipt, order in self.orders.new():
+            self.tick()
+            if order.kind == "stop":
+                entry = self._stop(order.who, order.why)
+            else:
+                entry = self._add(ev.DelegationRevoked(link=str(order.link), who=order.who))
+                self.revoked |= {str(order.link)}
+            self._record.receipt(entry, receipt)
+            obeyed += 1
+        return obeyed
+
+    def lost(self) -> None:
+        """The place where the tools run has disappeared. If nobody says that it was them, the run says it."""
+        until = time.monotonic() + GRACE_S
+        while not self.ended and not self.obey() and time.monotonic() < until:
+            time.sleep(LOOK_AGAIN_S)
+        if not self.ended:
+            self.tick()
+            self._stop("laboratory", "the place where the tools run is gone")
+
+    def _stop(self, who: str, why: str) -> ev.Entry:
+        assert self._record is not None
+        entry = self._add(ev.StopRequested(who=who, why=why))
+        self.ended = self.ended or "stopped"
+        self._record.sync()
+        return entry
 
     # time, record and decisions
     def tick(self) -> None:
@@ -104,7 +147,11 @@ class Run:
         return self.at - self.started - self.skipped
 
     def write(self, body: ev.Body) -> int:
-        """Write an entry and, after it, what the controls have to say about it. Return its number."""
+        """Write an entry and return its number."""
+        return self._add(body).seq
+
+    def _add(self, body: ev.Body) -> ev.Entry:
+        """Write an entry and, after it, what the controls have to say about it."""
         assert self._record is not None
         entry = self._record.add(body, self.at)
         self._entries = entry.seq
@@ -113,7 +160,8 @@ class Run:
                 self._entries = self._record.add(notice, self.at).seq
                 if isinstance(notice, ev.StopRequested):
                     self.ended = self.ended or "stopped"
-        return entry.seq
+                    self._record.sync()
+        return entry
 
     def judge[S: Subject](
         self, stage: ev.Stage, live: Live, about: str, subject: S

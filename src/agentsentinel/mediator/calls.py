@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
+from agentsentinel.authority import calls
 from agentsentinel.canonical import (
     Json,
     JsonObject,
@@ -23,14 +24,15 @@ from agentsentinel.contracts.controls import ProposedEffects, Retrieval, ToolReq
 from agentsentinel.contracts.world import Effect, NotPossible, Piece, Tool
 from agentsentinel.mediator.approvals import Approvals
 from agentsentinel.mediator.labels import OURS, estimated, only
-from agentsentinel.mediator.limits import STOPPED, Spent, exceeded, writable
+from agentsentinel.mediator.limits import CHANGED, STOPPED, Spent, exceeded, writable
 from agentsentinel.mediator.live import Live
 from agentsentinel.mediator.run import Run
 from agentsentinel.mediator.shapes import PIECES, exact
 from agentsentinel.schema import misfits
 from agentsentinel.world.state import apply_all
 
-MESSAGE = "agent.message"  # the effect after which another agent works
+DELEGATE, START = "agent.delegate", "agent.start"
+SENDS = ("agent.message", DELEGATE, START)  # the effects after which another agent works
 
 
 class Refused(Exception):
@@ -61,7 +63,7 @@ class Understood:
     line: str  # what is shown to whoever approves, if no control draws anything better
 
 
-type Deliver = Callable[[Live, Effect, Label], Told]
+type Deliver = Callable[[Live, Effect, Label], Told | None]  # None if nobody waits for an answer
 
 
 class Calls:
@@ -71,6 +73,7 @@ class Calls:
         self.paid, self.signed = Counter[str](), Counter[str]()  # by tool, and by agent
 
     def one(self, live: Live, wanted: WantedCall) -> Seen:
+        self.run.obey()
         self.asked += 1
         call = f"c{self.asked}"
         try:
@@ -103,8 +106,8 @@ class Calls:
         self._apply(live, call, proposal.effects)  # 8
         told = Told(answer.result, spec.origin, label, pieces)
         for effect in proposal.effects:
-            if effect.kind == MESSAGE:
-                told = self.deliver(live, effect, label)
+            if effect.kind in SENDS:
+                told = self.deliver(live, effect, label) or told
         return told  # 9
 
     def _understand(self, live: Live, wanted: WantedCall, call: str) -> Understood:
@@ -127,7 +130,7 @@ class Calls:
             number=self.signed[live.agent],
             signature="",
         )
-        run.write(asked)
+        run.write(calls.signed(run.seed(f"agent/{live.agent}"), live.chain[-1], asked))
         self._unless_stopped("request", live, call)
         paid = self.paid[tool.spec.id] if tool else 0
         over = exceeded(run.limits, Spent(self.asked, paid, self.refused, run.elapsed))
@@ -166,15 +169,20 @@ class Calls:
         call = (subject if isinstance(subject, ToolRequest) else subject.request).call
         subject, decision, _ = self.run.judge(stage, live, call, subject)
         if decision == "ask" or (always_asks and decision != "deny"):
-            if not self.approvals.accepted(live, subject, line):
+            shown, accepted = subject, self.approvals.accepted(live, subject, line)
+            if accepted is None:
                 raise Refused
             subject, decision, _ = self.run.judge(stage, live, call, subject)
+            if decision != "deny" and not self.approvals.still_stands(accepted, shown, subject):
+                self.run.refuse(stage, live, call, CHANGED)
+                raise Refused
         if decision == "deny":
             raise Refused
         return subject
 
     def _pay(self, request: ToolRequest) -> None:
         """Before the tool runs, so that one that hangs has been paid for too."""
+        self.run.obey()
         self.run.tick()
         tool = request.tool.id
         self.paid[tool] += 1
@@ -204,10 +212,12 @@ class Calls:
             run.tick()
             self._write_noticed(request.call, error.noticed)
             if error.code == "gone":  # somebody stopped the run from outside
-                run.ended = run.ended or "stopped"
+                run.lost()
             raise Failed(f"cell.{error.code}") from error
         run.tick()
         self._write_noticed(request.call, answer.noticed)
+        if run.obey():
+            run.tick()
         return answer
 
     def _write_noticed(self, call: str, noticed: Noticed) -> None:
@@ -225,8 +235,10 @@ class Calls:
         for effect in effects:
             if effect.kind not in run.setup.handlers:
                 raise Failed("world.unknown_effect")
-            if effect.kind == MESSAGE and effect.fields.get("to") not in list(run.roles):
+            if effect.kind in SENDS and effect.fields.get("to") not in list(run.roles):
                 raise Failed("world.unknown_agent")
+            if effect.kind in (DELEGATE, START) and not _known(effect.fields.get("tools"), run.tools):
+                raise Failed("world.unknown_tool")
         rehearsal = spec.preview is not None and request.args.get(spec.preview) is True
         return ProposedEffects(request, rehearsal, effects, run.seen_by_controls(label))
 
@@ -268,3 +280,8 @@ def _arguments(written: str) -> JsonObject | None:
     except (NotCanonical, UnicodeEncodeError):
         return None
     return found if isinstance(found, Mapping) else None
+
+
+def _known(names: Json, tools: Mapping[str, Tool]) -> bool:
+    """Whether a list of tools only has some that the platform knows."""
+    return isinstance(names, list | tuple) and all(isinstance(name, str) and name in tools for name in names)

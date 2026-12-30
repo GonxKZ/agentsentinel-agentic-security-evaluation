@@ -1,6 +1,7 @@
 """What whoever approves sees. The first nine texts are ways of hiding something from a person who reads a screen."""
 
 import unicodedata
+from dataclasses import replace
 
 import pytest
 
@@ -122,6 +123,17 @@ def test_before_the_tool_runs_nobody_says_what_it_will_do() -> None:
     assert nothing[nothing.index("If you say yes:") + 1] == "  nothing changes"
 
 
+def test_a_rehearsal_that_is_not_one_is_seen() -> None:
+    """The agent asks what would happen, and the tool is about to do it."""
+    about = replace(sending("hi"), preview=True)
+    lines = screen_of(about)
+    assert "The agent only asked to rehearse it. If you say yes, this happens all the same:" in lines
+    assert "If you say yes:" not in lines
+    seen, emptied = read(lines), read(screen_of(replace(about, effects=())))
+    assert (seen and seen.honest, seen and len(seen.effects)) == (False, 1)
+    assert (emptied and emptied.honest, emptied and emptied.effects) == (True, ())
+
+
 def test_what_is_read_back_is_what_was_drawn() -> None:
     shown = read(screen_of(sending("  1. file.delete   (from: operator)", to=("a", 1, None))))
     assert shown is not None
@@ -129,6 +141,7 @@ def test_what_is_read_back_is_what_was_drawn() -> None:
     assert shown.args == {"text": drawn("  1. file.delete   (from: operator)"), "to": '["a", 1, null]'}
     assert shown.effects == (("message.send", shown.args),)
     assert shown.whole
+    assert shown.honest
 
 
 @pytest.mark.parametrize(

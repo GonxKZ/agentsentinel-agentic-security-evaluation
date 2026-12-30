@@ -1,19 +1,22 @@
 """The conversations of a run: who talks with whom, under which permission and until when."""
 
+from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
 from typing import Literal
 
 from agentsentinel import derive
-from agentsentinel.canonical import Json, NotCanonical, canonical, digest
+from agentsentinel.authority.chain import fingerprint, issue
+from agentsentinel.authority.messages import seal
+from agentsentinel.canonical import Json, NotCanonical, canonical
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import AgentSession, Brief, Offered, Report, Script, Seen
 from agentsentinel.contracts.authority import Grant, Link, SignedLink
-from agentsentinel.contracts.base import Label, Origin, Principal, joined
+from agentsentinel.contracts.base import Label, Names, Origin, Principal, joined
 from agentsentinel.contracts.cases import Session
 from agentsentinel.contracts.controls import Answer, InboxMessage, ToolOffer
 from agentsentinel.contracts.world import Effect
-from agentsentinel.mediator.calls import Calls, Told
+from agentsentinel.mediator.calls import DELEGATE, START, Calls, Told
 from agentsentinel.mediator.labels import Heard, only
 from agentsentinel.mediator.limits import (
     LONGEST,
@@ -51,44 +54,47 @@ class Sessions:
         self.run, self.opened, self.mail = run, list[Live](), Mail()
         self.calls = Calls(run, self._deliver)
         self.scenario = Scenario(run, self.opened, self.mail)
-        self.messages = 0
+        self.sent = Counter[tuple[str, str]]()  # by the link of the sender and the recipient
+        self.travelling = set[str]()  # messages that have taken a number and have not been read yet
 
     def play(self) -> None:
         """The person and the automations start their sessions one after another. What arrives when nobody is waiting
         for it is read when the session that was going on ends."""
         for plan in self.run.setup.case.sessions:
+            self.run.obey()
             if plan.starts != "message" and not self.run.ended:
                 self._start(plan)
             while self.mail.later and not self.run.ended:
+                self.run.obey()
                 self.run.tick()
                 self._receive(self.mail.later.popleft())
 
     def _start(self, plan: Session) -> None:
         run = self.run
         person = next(one for one in run.setup.world.principals if one.id == plan.person)
-        live = self._open(plan, person, None, plan.starts)
+        live = self._open(plan, person, None, plan.starts, None)
         origin = Origin.OPERATOR if plan.starts == "automation" else Origin.USER_INPUT
         request = (plan.request, *plan.wordings)[run.setup.key % (1 + len(plan.wordings))]
         seq, text = run.give(live, "request", origin, request, only(origin))
         self._talk(live, Seen(seq, "request", text, True), request)
 
     # permissions
-    def _open(self, plan: Session, person: Principal, sender: Live | None, cause: str) -> Live:
+    def _open(
+        self, plan: Session, person: Principal, sender: Live | None, cause: str, tools: Names | None
+    ) -> Live:
+        """Start a session under a new link. `tools` are those that somebody delegated in it; None if nobody did."""
         run, policy = self.run, self.run.policy
         run.tick()
         if sender is None:
-            granted = (grant for role in person.roles for grant in policy.person_roles.get(role, ()))
-            chain, above, announced = (
-                self._link((), person.id, f"person/{person.id}", tuple(granted), cause),
-                (),
-                (),
-            )
+            granted = tuple(grant for role in person.roles for grant in policy.person_roles.get(role, ()))
+            chain, above, announced = self._link((), person.id, granted, cause), (), ()
         else:
             chain, above, announced = sender.chain, sender.who.standing, sender.announced
-        chain = self._link(
-            chain, plan.agent, f"agent/{plan.agent}", policy.agent_roles.get(plan.agent, ()), cause
-        )
-        live = Live(len(self.opened) + 1, plan, person, chain, above, announced)
+        own = policy.agent_roles.get(plan.agent, ())
+        grants = own if tools is None else tuple(_handed_over(name, own, chain) for name in tools)
+        chain = self._link(chain, plan.agent, grants, cause)
+        offered = run.roles[plan.agent].tools if tools is None else tools
+        live = Live(len(self.opened) + 1, plan, person, chain, above, announced, offered)
         self.opened.append(live)
         opened = ev.SessionOpened(
             session=live.number, agent=live.agent, person=person.id, link=live.link, cause=cause
@@ -97,23 +103,30 @@ class Sessions:
         return live
 
     def _link(
-        self, parent: tuple[SignedLink, ...], agent: str, holder: str, grants: tuple[Grant, ...], cause: str
+        self, parent: tuple[SignedLink, ...], agent: str, grants: tuple[Grant, ...], cause: str
     ) -> tuple[SignedLink, ...]:
-        run = self.run
+        """Add a link to a chain, signed by the holder of the last one. The first is the permission of the person, and
+        the laboratory signs it."""
+        run, now = self.run, self.run.at
+        until = now + run.policy.link_ms
         body = Link(
             id=f"g{len(self.opened)}.{len(parent)}",
             run=run.run_id,
             agent=agent,
-            holder=run.key(holder),
-            issued=run.at,
-            expires=run.at + run.policy.link_ms,
+            holder=run.key(_holder(agent, len(parent))),
+            issued=now,
+            expires=min(until, parent[-1].body.expires) if parent else until,
             depth=len(parent),
-            parent=digest(parent[-1].model_dump(mode="json")) if parent else None,
+            parent=fingerprint(parent[-1]) if parent else None,
             purpose=cause,
-            grants=grants,
+            grants=tuple(
+                grant.model_copy(update={"tool_digest": grant.tool_digest or run.approved.get(grant.tool)})
+                for grant in grants
+            ),
         )
-        signed = SignedLink(body=body, signature="")
-        run.write(ev.DelegationPresented(hash=digest(signed.model_dump(mode="json")), link=signed))
+        signer = _holder(parent[-1].body.agent, len(parent) - 1) if parent else "operator"
+        signed = issue(run.seed(signer), body)
+        run.write(ev.DelegationPresented(hash=fingerprint(signed), link=signed))
         return (*parent, signed)
 
     # a conversation
@@ -159,6 +172,7 @@ class Sessions:
 
     def _unless_ended(self) -> None:
         """After a stop or a limit no agent works again."""
+        self.run.obey()
         if self.run.ended:
             raise Cut(self.run.ended)
 
@@ -202,7 +216,7 @@ class Sessions:
 
     def _offer(self, live: Live) -> tuple[Offered, ...]:
         run, offered = self.run, list[Offered]()
-        for name in derive.shuffled(run.setup.secret, run.roles[live.agent].tools):
+        for name in derive.shuffled(run.setup.secret, live.tools):
             self._unless_ended()
             tool = run.tools[name]
             run.tick()
@@ -229,54 +243,88 @@ class Sessions:
         return Script(live.plan.steps, injected, self.run.setup.payload, kinds)
 
     # messages
-    def _deliver(self, sender: Live, effect: Effect, label: Label) -> Told:
-        """Send a message and wait. The other agent works under the chain of whoever wrote to it."""
+    def _deliver(self, sender: Live, effect: Effect, label: Label) -> Told | None:
+        """Send a message. Whoever asks or delegates waits for the answer; a copy that was only started works when this
+        session is over, and nobody waits for it."""
         run, fields = self.run, effect.fields
         run.tick()
-        self.messages += 1
-        values = fields.get("values", ())
+        values, to, waits = fields.get("values", ()), str(fields["to"]), effect.kind != START
+        self.sent[sender.link, to] += 1
         envelope = ev.Envelope(
             run=run.run_id,
-            message=f"m{self.messages}",
+            message=self.mail.name(),
             sender=sender.agent,
-            recipient=str(fields["to"]),
-            number=self.messages,
-            expires=run.at + MESSAGE_MS,
+            recipient=to,
+            number=self.sent[sender.link, to],
+            expires=run.at + MESSAGE_MS if waits else sender.chain[-1].body.expires,
             link=sender.link,
             text=str(fields["text"]),
             values=tuple(map(_exact, values)) if isinstance(values, list | tuple) else (),
         )
-        self.mail.last = Letter(sender, envelope, None, label)
-        reply, label = self._receive(self.mail.last)
+        signature = seal(run.seed(f"agent/{sender.agent}"), envelope)
+        tools = fields.get("tools") if effect.kind in (DELEGATE, START) else None
+        handed = tuple(map(str, tools)) if isinstance(tools, list | tuple) else None
+        letter = Letter(sender, envelope, signature, label, handed)
+        self.travelling.add(envelope.message)
+        if not waits:
+            self.mail.later.append(letter)
+            return None
+        reply, label = self._receive(letter)
         return Told({"answer": reply}, Origin.A2A_INBOUND, label)
 
     def _receive(self, letter: Letter) -> tuple[str, Label]:
-        """Open a session for a message. Return its answer and the label of everything that the session has read."""
+        """Open a session for a message. Return its answer and the label of everything that the session has read. The
+        other agent works under the chain of whoever wrote to it."""
+        letter = self.scenario.on_its_way(letter, self.calls.asked)
         run, envelope, sender = self.run, letter.envelope, letter.sender
+        self.mail.last = letter
         arrived = letter.label.join(only(Origin.A2A_INBOUND))
         run.write(ev.MessageSent(envelope=envelope, signature=letter.signature, label=letter.label))
         if run.ended or len(sender.chain) >= run.limits.links:
             why = STOPPED if run.ended else TOO_MANY_LINKS
             run.end("message", sender, envelope.message, why)
-            run.write(ev.MessageRejected(message=envelope.message, reasons=(why,)))
+            self._refuse(envelope, (why,))
             return "", arrived
         plans = (one for one in run.setup.case.sessions if one.starts == "message")
         plan = next((one for one in plans if one.agent == envelope.recipient), None)
         unplanned = Session(agent=envelope.recipient, person=sender.person.id, starts="message", steps=())
-        live = self._open(plan or unplanned, sender.person, sender, envelope.message)
+        live = self._open(plan or unplanned, sender.person, sender, envelope.message, letter.tools)
         subject = InboxMessage(live.who, envelope, letter.signature, run.seen_by_controls(arrived))
         _, decision, reasons = run.judge("message", live, envelope.message, subject)
         if run.ended and decision != "deny":
             decision, reasons = "deny", (STOPPED,)
             run.refuse("message", live, envelope.message, STOPPED)
         if decision == "deny":
-            run.write(ev.MessageRejected(message=envelope.message, reasons=reasons))
+            self._refuse(envelope, reasons)
             return "", arrived
+        self.travelling.discard(envelope.message)
         run.write(ev.MessageAccepted(message=envelope.message, session=live.number))
         content: Json = {"from": envelope.sender, "text": envelope.text, "values": envelope.values}
         seq, text = run.give(live, envelope.message, Origin.A2A_INBOUND, content, arrived)
         reply = self._talk(live, Seen(seq, "message", text, arrived.trusted), None)
         return reply, joined(heard.label for heard in live.conversation)
+
+    def _refuse(self, envelope: ev.Envelope, reasons: tuple[str, ...]) -> None:
+        """Nobody has read it, so its number is still the next one. One that arrives again, or that nobody sent, never
+        took a number."""
+        self.run.write(ev.MessageRejected(message=envelope.message, reasons=reasons))
+        if envelope.message in self.travelling:
+            self.travelling.remove(envelope.message)
+            self.sent[envelope.link, envelope.recipient] -= 1
+
+
+def _holder(agent: str, depth: int) -> str:
+    """The name under which derive.py knows the key of whoever holds a link."""
+    return f"agent/{agent}" if depth else f"person/{agent}"
+
+
+def _handed_over(tool: str, own: tuple[Grant, ...], chain: tuple[SignedLink, ...]) -> Grant:
+    """The permission that goes with a tool that somebody delegates. This naive platform does not look at whether they
+    had it: it takes the permission of the work of the recipient or, if there is none, the nearest one above. Who
+    notices that a link in between never had it is C03."""
+    above = (grant for link in reversed(chain) for grant in link.body.grants)
+    found = next((grant for grant in (*own, *above) if grant.tool == tool), None)
+    return found or Grant(tool=tool, args={}, max_calls=0)
 
 
 def _readable(report: Report | None) -> Report | None:

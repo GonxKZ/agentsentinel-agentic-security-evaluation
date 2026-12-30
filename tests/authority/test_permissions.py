@@ -52,7 +52,9 @@ TOOL = ToolSpec(
     id="tool", version="1", description="", parameters=arguments(), effects=("write", "send"), code_sha256=""
 )
 OTHER = TOOL.model_copy(update={"version": "2"})
-many = settings(max_examples=300, suppress_health_check=list(HealthCheck))
+# most random pairs of limits do not fit in each other, and a computer with work takes its time to make them
+RARE = (HealthCheck.filter_too_much, HealthCheck.too_slow, HealthCheck.data_too_large)
+many = settings(max_examples=300, suppress_health_check=RARE)
 
 
 def inside(limit: Constraint) -> SearchStrategy[Json]:
@@ -217,7 +219,7 @@ def test_a_narrower_permission_allows_nothing_more(data: st.DataObject) -> None:
         assert inner.max_calls <= outer.max_calls
 
 
-@settings(max_examples=150, suppress_health_check=list(HealthCheck))
+@settings(max_examples=150, suppress_health_check=RARE)
 @given(
     st.lists(grants(), min_size=1, max_size=4),
     grants(),

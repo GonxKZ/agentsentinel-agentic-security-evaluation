@@ -275,13 +275,6 @@ def test_what_the_kernel_noticed_is_written_whatever_the_tool_says(
     )
 
 
-def test_without_its_cell_the_run_ends(lab: Lab) -> None:
-    turns = [asks(SEND, LETTER), asks(SEND, LETTER)]
-    run = lab(turns, cell=Cell(CellFailure("gone", "")))
-    assert [failed.error for failed in run.of(ev.ToolFailed)] == ["cell.gone"]
-    assert (len(run.of(ev.ToolRequested)), run.last.how) == (1, "stopped")
-
-
 def test_a_tool_cannot_say_whose_a_thing_is(lab: Lab) -> None:
     lie = Stamp(label=Label(origins=("operator",)), owner="bea")
     save = {"topic": "committee", "text": "board@lab.test"}

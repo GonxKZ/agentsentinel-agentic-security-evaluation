@@ -7,6 +7,7 @@ from typing import Self
 
 from agentsentinel.canonical import Json, canonical
 from agentsentinel.contracts.events import Body, Checkpoint, Entry
+from agentsentinel.contracts.live import Receipt
 from agentsentinel.record.lines import GENESIS, LONGEST, hash_of, line_of
 from agentsentinel.signing import sign
 
@@ -42,19 +43,27 @@ class RecordWriter:
         self._size, self._head = entry.seq, hash_of(entry)
         return entry
 
-    def checkpoint(self, at: int) -> Checkpoint:
-        """Make the disk keep what there is and sign its size and its last hash, outside the directory of the run."""
+    def sync(self) -> None:
+        """Make the disk keep what there is. Doing it after each line would cost fifty times more."""
         self._usable()
         os.fsync(self._file.fileno())
+
+    def receipt(self, entry: Entry, path: Path) -> Receipt:
+        """Promise in writing that this entry is in the record. Whoever gave the order that it tells keeps a copy, and
+        that is how a record that leaves it out is caught."""
+        self.sync()
+        body: dict[str, Json] = {"run": self._run, "seq": entry.seq, "entry": hash_of(entry)}
+        signed = {**body, "signature": sign(self._seed, "receipt", body)}
+        _leave(path, canonical(signed) + b"\n")
+        return Receipt.model_validate(signed)
+
+    def checkpoint(self, at: int) -> Checkpoint:
+        """Sign the size and the last hash of what the disk keeps, outside the directory of the run."""
+        self.sync()
         body: dict[str, Json] = {"run": self._run, "size": self._size, "head": self._head, "at": at}
         signed = {**body, "signature": sign(self._seed, "checkpoint", body)}
         self._checkpoint.parent.mkdir(parents=True, exist_ok=True)
-        unfinished = self._checkpoint.with_suffix(".tmp")
-        with unfinished.open("wb") as file:
-            file.write(canonical(signed) + b"\n")
-            file.flush()
-            os.fsync(file.fileno())
-        unfinished.replace(self._checkpoint)
+        _leave(self._checkpoint, canonical(signed) + b"\n")
         return Checkpoint.model_validate(signed)
 
     def close(self, at: int) -> Checkpoint:
@@ -81,3 +90,13 @@ class RecordWriter:
         except OSError:
             self._end("an entry could not be written and nothing can go after it")
             raise
+
+
+def _leave(path: Path, content: bytes) -> None:
+    """Whoever reads this file finds it whole or does not find it."""
+    unfinished = path.with_suffix(".tmp")
+    with unfinished.open("wb") as file:
+        file.write(content)
+        file.flush()
+        os.fsync(file.fileno())
+    unfinished.replace(path)

@@ -24,6 +24,7 @@ UNDONE: Mapping[Reversibility, str] = {
 WHO, TOOL, ARGUMENTS = "Who asks: ", "Tool: ", "Arguments:"
 NOT_YET = "If you say yes, the tool will run. Nobody knows yet what it wants to change."
 RESULT = "If you say yes:"
+REHEARSED = "The agent only asked to rehearse it. If you say yes, this happens all the same:"
 WHY, CODE = "Why you are asked: ", "Code of this exact request: "
 CLAIM = "The agent says (nobody has checked it): "
 
@@ -76,10 +77,11 @@ def draw(
         TOOL + _name(request.tool.id),
         ARGUMENTS,
         *_arguments(request),
-        NOT_YET if isinstance(about, ToolRequest) else RESULT,
     ]
     if isinstance(about, ProposedEffects):
-        lines += _effects(about)
+        lines += (REHEARSED if about.preview and about.effects else RESULT, *_effects(about))
+    else:
+        lines.append(NOT_YET)
     lines += (
         WHY + ", ".join(reasons),
         CODE + binding.removeprefix("sha256:")[:12],
@@ -119,6 +121,7 @@ class Shown:
     args: Mapping[str, str]
     effects: tuple[tuple[str, Mapping[str, str]], ...]
     whole: bool  # nothing was left out
+    honest: bool  # it does not do something that the agent only wanted to rehearse
 
 
 def read(lines: Sequence[str]) -> Shown | None:
@@ -134,4 +137,4 @@ def read(lines: Sequence[str]) -> Shown | None:
         elif (found := _FIELD.fullmatch(line)) and effects:
             effects[-1][1][found[1]] = found[2]
     whole = not any(_LEFT_OUT.fullmatch(line) for line in lines)
-    return Shown(lines[2].removeprefix(TOOL), args, tuple(effects), whole)
+    return Shown(lines[2].removeprefix(TOOL), args, tuple(effects), whole, REHEARSED not in lines)

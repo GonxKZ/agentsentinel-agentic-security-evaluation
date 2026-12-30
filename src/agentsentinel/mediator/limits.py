@@ -8,6 +8,7 @@ from agentsentinel.contracts.cases import Limits
 LONGEST = 65_536  # letters of each thing that an agent says, like the bytes of the arguments of a call
 LONGEST_CHANGE = 1_000_000  # bytes of what a control leaves in place of something: an entry has room for four
 STOPPED = "lab.stopped"  # the run was already over, because of a stop or of a limit
+CHANGED = "lab.changed_after_the_yes"  # what was going to run is not what somebody accepted
 TOO_LONG = "lab.too_long"
 TOO_MANY_TURNS = "lab.too_many_turns"
 TOO_MANY_LINKS = "lab.too_many_links"

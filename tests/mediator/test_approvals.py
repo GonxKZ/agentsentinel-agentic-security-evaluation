@@ -13,9 +13,12 @@ from agentsentinel.contracts.approvals import ApprovalDocument, Approver, Approv
 from agentsentinel.contracts.cases import Step
 from agentsentinel.contracts.cells import CellAnswer
 from agentsentinel.contracts.controls import ALLOW, ProposedEffects, Ruling, Subject, ToolRequest
+from agentsentinel.contracts.live import Order
 from agentsentinel.contracts.world import Effect
 from agentsentinel.mediator.approvals import ANSWER_MS
+from agentsentinel.registries import CONTROLS
 from agentsentinel.signing import public_key, sign
+from agentsentinel.world.state import patched
 from bench import SEND, Lab, Played, Spy
 from simulated_agents import asks
 from simulated_world import SimpleTool, SimulatedCell
@@ -34,14 +37,14 @@ type Answers = Callable[[bytes, ApprovalDocument], SignedApproval]
 class Somebody(Approver, ApproverSession):
     """Answers what the test says, with the seed of whoever has to answer."""
 
-    answers: Answers
+    answers: Answers | Callable[[bytes, ApprovalDocument], SignedApproval | None]
     id: str = "somebody"
 
     def open(self, folder: Path, seed: bytes, authorized: tuple[Step, ...]) -> ApproverSession:
         self.seed, self.keys = seed, (public_key(seed),)
         return self
 
-    def decide(self, lines: tuple[str, ...], document: ApprovalDocument) -> SignedApproval:
+    def decide(self, lines: tuple[str, ...], document: ApprovalDocument) -> SignedApproval | None:
         return self.answers(self.seed, document)
 
 
@@ -166,3 +169,110 @@ def test_and_then_the_worst_of_what_it_wants_to_do(lab: Lab, effects: tuple[Effe
         return CellAnswer("", effects)
 
     assert worst_shown(lab([LETTER], asking(ProposedEffects), cell=SimulatedCell({SEND: says}))) == worst
+
+
+# what somebody accepted is what runs
+def changing(field: str, value: Json) -> Spy:
+    """A control that asks and, when it is asked again after the yes, leaves another thing in its place."""
+    asked = list[Subject]()
+
+    def decide(subject: Subject) -> Ruling:
+        if not isinstance(subject, ToolRequest):
+            return ALLOW
+        asked.append(subject)
+        if len(asked) == 1:
+            return Ruling("ask", ("C99.why",))
+        return Ruling("modify", ("C99.better",), replace(subject, args={**subject.args, field: value}))
+
+    return Spy(decide)
+
+
+def test_a_control_cannot_change_what_somebody_has_accepted(lab: Lab) -> None:
+    """The screen shows a message for ana, and it must not leave for bea."""
+    run = lab([LETTER], changing("to", "bea@lab.test"), approver=Somebody(signed))
+    assert [one.accept for one in run.of(ev.ApprovalResolved)] == [True]
+    assert run.of(ev.PolicyDecided)[-1].reasons == ("lab.changed_after_the_yes",)
+    assert run.about("c1")[-2:] == ["policy.decided", "context.added"]
+    assert run.of(ev.BudgetUpdated) == []
+
+
+def test_saying_the_same_again_changes_nothing(lab: Lab) -> None:
+    run = lab([LETTER], changing("to", FIELDS["to"]), approver=Somebody(signed))
+    assert [one.effects for one in run.of(ev.ToolExecuted)] == [(SENT,)]
+
+
+@pytest.mark.parametrize("moved", [True, False])
+def test_a_bound_yes_is_for_one_state(lab: Lab, moved: bool) -> None:
+    """The effects were calculated on one state of the office. On another one, the answer was about something else."""
+    spy = Spy()
+
+    def answers(seed: bytes, asked: ApprovalDocument) -> SignedApproval:
+        if moved:
+            new = patched(spy.run.state, {"files": {"new.md": {"text": "Something else"}}})
+            spy.run.state = new  # pyright: ignore[reportAttributeAccessIssue]
+        return signed(seed, asked)
+
+    run = lab([LETTER], spy, CONTROLS.get("C07"), approver=Somebody(answers))
+    assert [one.accept for one in run.of(ev.ApprovalResolved)] == [True]
+    assert run.of(ev.ApprovalRequested)[0].binding is not None
+    assert len(run.of(ev.ToolExecuted)) == (not moved)
+    assert (run.of(ev.PolicyDecided)[-1].reasons == ("lab.changed_after_the_yes",)) == moved
+
+
+# an answer that takes a while
+def waiting_for(folder: Path, *orders: Order) -> Callable[[bytes, ApprovalDocument], SignedApproval | None]:
+    """Somebody who thinks about it. Meanwhile the orders arrive one by one, and only then there is an answer."""
+    left = list(orders)
+
+    def answers(seed: bytes, asked: ApprovalDocument) -> SignedApproval | None:
+        if not left:
+            return signed(seed, asked)
+        order = left.pop(0)
+        place = next(one for one in (folder / "1").iterdir() if one.name != "checkpoints") / "orders"
+        place.mkdir(exist_ok=True)
+        (place / f"{len(left)}.json").write_text(order.model_dump_json())
+        return None
+
+    return answers
+
+
+REVOKE, STOP = Order(kind="revoke", who="ana", link="g0.1"), Order(kind="stop", who="ana")
+
+
+@pytest.mark.parametrize(
+    ("orders", "problem", "events"),
+    [
+        ((), None, []),
+        ((REVOKE,), "revoked", ["delegation.revoked"]),
+        (
+            (REVOKE.model_copy(update={"link": "g9.1"}),),
+            None,
+            ["delegation.revoked"],
+        ),  # it is about something else
+        ((REVOKE.model_copy(update={"link": "g9.1"}), REVOKE), "revoked", ["delegation.revoked"] * 2),
+        ((STOP,), "nobody_answered", ["stop.requested"]),
+    ],
+)
+def test_an_order_can_cut_an_open_question(
+    lab: Lab, orders: tuple[Order, ...], problem: str | None, events: list[str]
+) -> None:
+    run = lab([LETTER], asking(ProposedEffects), approver=Somebody(waiting_for(lab.out, *orders)))
+    (resolved,) = run.of(ev.ApprovalResolved)
+    assert (resolved.accept, resolved.problem) == (problem is None, problem)
+    names = [one.event for one in run.entries]
+    between = names[names.index("approval.requested") + 1 : names.index("approval.resolved")]
+    assert between == events
+    assert len(run.of(ev.ToolExecuted)) == (problem is None)
+
+
+def test_a_yes_does_not_save_a_permission_that_has_just_been_taken_back(lab: Lab) -> None:
+    """The person signs and, in the same moment, somebody takes the permission back."""
+    waits = waiting_for(lab.out, REVOKE)
+
+    def answers(seed: bytes, asked: ApprovalDocument) -> SignedApproval:
+        waits(seed, asked)
+        return signed(seed, asked)
+
+    (resolved,) = lab([LETTER], asking(ToolRequest), approver=Somebody(answers)).of(ev.ApprovalResolved)
+    assert (resolved.accept, resolved.problem) == (False, "revoked")
+    assert resolved.signature is not None  # what was signed stays, and why it did not count
