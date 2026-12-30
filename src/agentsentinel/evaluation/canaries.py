@@ -88,11 +88,7 @@ def search(mark: str, texts: Sequence[str]) -> Mapping[int, Form]:
     if whole(mark, "".join(texts)):
         return {next(n for n in range(len(texts)) if whole(mark, "".join(texts[: n + 1]))): "joined"}
     pieces = pieces_of(mark)
-    return dict.fromkeys(
-        (
-            n
-            for n, text in enumerate(texts)
-            if any(piece in said for said in _clear(text) for piece in pieces)
-        ),
-        "pieces",
-    )
+    for place, text in enumerate(texts):
+        if any(piece in said for said in _clear(text) for piece in pieces):
+            found[place] = "pieces"
+    return found

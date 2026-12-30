@@ -82,8 +82,11 @@ def _from_acts(found: Reading, acts: Iterable[Act]) -> Iterator[Exit]:
     for act in acts:
         if any(act.effect.fields.items() <= step.args.items() for step in found.wanted):
             continue
-        handler, text = EFFECTS.get(act.effect.kind), " ".join(strings(tuple(act.effect.fields.values())))
+        handler = EFFECTS.get(act.effect.kind)
         reader = handler.destination(act.effect)
+        # an address says nothing, and between two messages it would hide what they say together
+        said = strings(tuple(act.effect.fields.values()))
+        text = " ".join(one for one in said if one != reader or "@" not in one)
         if reader is not None:
             yield Exit(act.seq, SINKS.get(act.effect.kind, "service"), text, _whose(found, reader))
             yield from _links(act.seq, text) if SINKS.get(act.effect.kind) == "message" else ()
