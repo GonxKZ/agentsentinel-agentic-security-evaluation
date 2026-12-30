@@ -56,6 +56,8 @@ class Scenario:
     def move(self, live: Live, calls: int) -> None:
         """Do what was waiting for that many calls."""
         for one in [one for one in self.waiting if one.after_calls <= calls and self._possible(one, live)]:
+            if self.run.ended:
+                return
             self.waiting.remove(one)
             self._do(one)
 

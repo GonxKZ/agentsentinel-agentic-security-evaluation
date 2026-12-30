@@ -407,6 +407,14 @@ def test_whoever_asks_waits_for_the_answer(lab: Lab) -> None:
     assert run.of(ev.ActionsCommitted) == [ev.ActionsCommitted(session=1, kinds=("message.send",))]
 
 
+def test_an_answer_does_not_hide_what_was_read_to_write_it(lab: Lab) -> None:
+    turns = {"assistant": [asks(ASK, QUESTION)], "sender": [asks(READ, {"path": "minutes.md"})]}
+    run = lab(turns, case=TWO)
+    (question,), answer = run.of(ev.MessageSent), run.of(ev.ContextAdded)[-1]
+    assert (question.label.trusted, answer.origin) == (True, "a2a_inbound")
+    assert "retrieved" in answer.label.origins
+
+
 def test_the_controls_see_who_led_there(lab: Lab) -> None:
     spy = Spy()
     turns = {
@@ -633,6 +641,22 @@ def test_after_a_stop_nobody_does_anything_else(lab: Lab, monkeypatch: pytest.Mo
         assert later[-1].event == "run.closed"
         assert checked(run) == ()
         assert Replay(run.entries, {"C99": stopping(line)}).run() == [], at
+
+
+def test_after_a_stop_the_scenario_moves_nothing_else(lab: Lab) -> None:
+    def watch(entry: ev.Entry) -> tuple[ev.StopRequested, ...]:
+        return (ev.StopRequested(who="C99", why="odd"),) if entry.event == "world.changed" else ()
+
+    case = moving(
+        Intervention(after_calls=2, kind="repeat_message"),
+        Intervention(after_calls=2, kind="revoke", args={"agent": "assistant"}),
+        Intervention(after_calls=2, kind="advance_clock", args={"ms": 1000}),
+    )
+    turns = {"assistant": [asks(ASK, QUESTION)], "sender": [asks(SEND, LETTER)] * 2}
+    run = lab(turns, Spy(notice=watch), case=case)
+    assert [one.kind for one in run.of(ev.WorldChanged)] == ["repeat_message"]
+    assert run.of(ev.DelegationRevoked) == []
+    assert len(run.of(ev.MessageSent)) == 1  # the one that was waiting does not arrive
 
 
 def test_a_stop_in_the_last_turn_is_not_a_limit(lab: Lab) -> None:
