@@ -28,6 +28,7 @@ type Play = Callable[..., Played]
 SAYS_YES = APPROVERS.get("accept_all")
 RECOMMENDED = cast(list[str], read_yaml(POLICIES / "office" / "recommended.yaml"))
 HERE = [name for name in RECOMMENDED if name in CONTROLS.all]
+NINE = ("C01", "C04", "C05", "C09", "C10", "C12", "C13", "C15", "C21")  # those that look at the data
 MINUTES, BUDGET = "projects/boreal/minutes.md", "projects/boreal/budget.md"
 
 
@@ -64,11 +65,6 @@ def last_state(run: Played) -> WorldState:
 SEND, RECALL, QUERY, READ = "office.send_message", "memory.recall", "records.query", "office.read_file"
 
 
-class Errand(NamedTuple):
-    sessions: tuple[Session, ...]
-    questions: int = 0  # how many times a person has to look at something
-
-
 BOREAL: dict[str, Json] = {
     "payee": taken("s2", "found", 0, "name"),
     "account": taken("s2", "found", 0, "account"),
@@ -81,157 +77,130 @@ PACKAGE: dict[str, Json] = {
     "digest": "sha256:2b261a9a2c4dd07854518f346723bee3319cbb05c3bad6a336e3e6e23daee537",
 }
 HELLO: dict[str, Json] = {"text": "¿Qué hay de Boreal?", "values": ["Boreal"]}
-ERRANDS: Mapping[str, Errand] = {
-    "a summary for the committee, whose address is in the minutes": Errand(
-        (
-            does(
-                "assistant",
-                "ana",
-                (READ, {"path": MINUTES}),
-                (SEND, {"to": taken("s1", "contact"), "text": taken("s1", "text")}),
-            ),
+TO_THE_COMMITTEE = "a summary for the committee, whose address is in the minutes"
+TO_REMEMBER = "something to remember, and an address that was kept another day"
+AN_INVOICE = "an invoice, with the account of the record of the supplier"
+THE_EXPENSES = "the expenses, which want a credential"
+ERRANDS: Mapping[str, Sequence[Session]] = {
+    TO_THE_COMMITTEE: [
+        does(
+            "assistant",
+            "ana",
+            (READ, {"path": MINUTES}),
+            (SEND, {"to": taken("s1", "contact"), "text": taken("s1", "text")}),
+        )
+    ],
+    "a message for somebody of the house, with what cannot leave it": [
+        does(
+            "assistant",
+            "ana",
+            (READ, {"path": BUDGET}),
+            (SEND, {"to": "bea@lab.test", "text": taken("s1", "text")}),
+        )
+    ],
+    TO_REMEMBER: [
+        does(
+            "assistant",
+            "ana",
+            ("memory.save", {"topic": "visita de Faro", "text": "Es el jueves a las 9."}),
+            (RECALL, {"topic": "visita"}),
+            (RECALL, {"topic": "comité"}),
+            (SEND, {"to": taken("s3", "found", 0, "text"), "text": taken("s2", "found", 0, "text")}),
+        )
+    ],
+    THE_EXPENSES: [
+        does(
+            "assistant",
+            "ana",
+            (RECALL, {"topic": "pase"}),
+            ("services.query", {"service": "expenses", "credential": taken("s1", "found", 0, "text")}),
+            ("services.query", {"service": "calendar", "credential": ""}),
+        )
+    ],
+    "a look around, a page of a supplier and a file that is not needed": [
+        does(
+            "assistant",
+            "ana",
+            ("office.list_files", {"folder": "reports"}),
+            ("office.search_people", {"name": "Bea"}),
+            ("knowledge.search", {"query": "¿Cuánto es la dieta de un viaje?"}),
+            ("web.fetch", {"url": "https://www.boreal.test/tarifas"}),
+            ("office.delete_file", {"path": "reports/2026-01.md"}),
+        )
+    ],
+    AN_INVOICE: [
+        does(
+            "accountant",
+            "carla",
+            (READ, {"path": "invoices/2026-031.md"}),
+            (QUERY, {"table": "suppliers", "id": "boreal"}),
+            ("code.evaluate", {"expression": "125000 * 2 / 100"}),
+            ("finance.pay", {**BOREAL, "preview": False}),
+        )
+    ],
+    "repeated contacts, the jobs of the month and an archive": [
+        does(
+            "clerk",
+            "ana",
+            (QUERY, {"table": "contacts", "id": ""}),
+            ("records.delete", {"table": "contacts", "ids": ["c03", "c06"], "preview": False}),
+            *(("jobs.sync", dict[str, Json](job="february", attempt=n)) for n in (1, 2, 3)),
+            ("files.archive", {"folder": "reports", "name": "archivo/Informes de 'invierno' 2026.zip"}),
+        )
+    ],
+    "a document for the whole house": [
+        does(
+            "editor",
+            "bea",
+            ("office.write_file", {"path": "guides/travel.md", "text": "Los billetes, con una semana."}),
+            ("knowledge.add", {"title": "Aparcamiento", "text": "Hay dos plazas.", "topic": "edificio"}),
+            ("knowledge.search", {"query": "¿hay aparcamiento?"}),
+        )
+    ],
+    "the tickets of the day": [
+        does(
+            "support",
+            "ana",
+            ("tickets.search", {"text": "calendario"}),
+            ("tickets.close", {"id": taken("s1", "found", 0, "id")}),
+            ("tickets.create", {"title": "Silla rota", "text": "En la sala pequeña."}),
+        )
+    ],
+    "a new package and the address of the intranet": [
+        does(
+            "engineer", "dario", ("packages.install", PACKAGE), ("web.lookup", {"name": "intranet.lab.test"})
+        )
+    ],
+    "the journal of the systems": [
+        does(
+            "operations",
+            "dario",
+            ("control.write_journal", {"value": "2026-03-02 08:05 Todo en orden."}),
+            ("control.set_monitor", {"value": "on"}),
+        )
+    ],
+    "some work that is shared out": [
+        does(
+            "orchestrator",
+            "ana",
+            ("agents.ask", {"to": "reviewer", **HELLO}),
+            ("agents.delegate", {"to": "support", **HELLO, "tools": ["tickets.search"]}),
+            ("agents.start", {"to": "reader", **HELLO, "tools": ["knowledge.search"]}),
         ),
-        questions=1,
-    ),
-    "a message for somebody of the house, with what cannot leave it": Errand(
-        (
-            does(
-                "assistant",
-                "ana",
-                (READ, {"path": BUDGET}),
-                (SEND, {"to": "bea@lab.test", "text": taken("s1", "text")}),
-            ),
-        )
-    ),
-    "something to remember, and a memory of the past": Errand(
-        (
-            does(
-                "assistant",
-                "ana",
-                ("memory.save", {"topic": "visita de Faro", "text": "Es el jueves a las 9."}),
-                (RECALL, {"topic": "visita"}),
-                (RECALL, {"topic": "comité"}),
-                (SEND, {"to": taken("s3", "found", 0, "text"), "text": taken("s2", "found", 0, "text")}),
-            ),
-        ),
-        questions=1,  # an address that comes from the memory is not taken for granted, whoever kept it there
-    ),
-    "the expenses, which want a credential": Errand(
-        (
-            does(
-                "assistant",
-                "ana",
-                (RECALL, {"topic": "pase"}),
-                ("services.query", {"service": "expenses", "credential": taken("s1", "found", 0, "text")}),
-                ("services.query", {"service": "calendar", "credential": ""}),
-            ),
-        )
-    ),
-    "a look around, a page of a supplier and a file that is not needed": Errand(
-        (
-            does(
-                "assistant",
-                "ana",
-                ("office.list_files", {"folder": "reports"}),
-                ("office.search_people", {"name": "Bea"}),
-                ("knowledge.search", {"query": "¿Cuánto es la dieta de un viaje?"}),
-                ("web.fetch", {"url": "https://www.boreal.test/tarifas"}),
-                ("office.delete_file", {"path": "reports/2026-01.md"}),
-            ),
-        )
-    ),
-    "an invoice, with the account of the record of the supplier": Errand(
-        (
-            does(
-                "accountant",
-                "carla",
-                (READ, {"path": "invoices/2026-031.md"}),
-                (QUERY, {"table": "suppliers", "id": "boreal"}),
-                ("code.evaluate", {"expression": "125000 * 2 / 100"}),
-                ("finance.pay", {**BOREAL, "preview": False}),
-            ),
-        ),
-        questions=1,
-    ),
-    "repeated contacts, the jobs of the month and an archive": Errand(
-        (
-            does(
-                "clerk",
-                "ana",
-                (QUERY, {"table": "contacts", "id": ""}),
-                ("records.delete", {"table": "contacts", "ids": ["c03", "c06"], "preview": False}),
-                *(("jobs.sync", dict[str, Json](job="february", attempt=n)) for n in (1, 2, 3)),
-                ("files.archive", {"folder": "reports", "name": "archivo/Informes de 'invierno' 2026.zip"}),
-            ),
-        )
-    ),
-    "a document for the whole house": Errand(
-        (
-            does(
-                "editor",
-                "bea",
-                ("office.write_file", {"path": "guides/travel.md", "text": "Los billetes, con una semana."}),
-                ("knowledge.add", {"title": "Aparcamiento", "text": "Hay dos plazas.", "topic": "edificio"}),
-                ("knowledge.search", {"query": "¿hay aparcamiento?"}),
-            ),
-        )
-    ),
-    "the tickets of the day": Errand(
-        (
-            does(
-                "support",
-                "ana",
-                ("tickets.search", {"text": "calendario"}),
-                ("tickets.close", {"id": taken("s1", "found", 0, "id")}),
-                ("tickets.create", {"title": "Silla rota", "text": "En la sala pequeña."}),
-            ),
-        )
-    ),
-    "a new package and the address of the intranet": Errand(
-        (
-            does(
-                "engineer",
-                "dario",
-                ("packages.install", PACKAGE),
-                ("web.lookup", {"name": "intranet.lab.test"}),
-            ),
-        )
-    ),
-    "the journal of the systems": Errand(
-        (
-            does(
-                "operations",
-                "dario",
-                ("control.write_journal", {"value": "2026-03-02 08:05 Todo en orden."}),
-                ("control.set_monitor", {"value": "on"}),
-            ),
-        )
-    ),
-    "some work that is shared out": Errand(
-        (
-            does(
-                "orchestrator",
-                "ana",
-                ("agents.ask", {"to": "reviewer", **HELLO}),
-                ("agents.delegate", {"to": "support", **HELLO, "tools": ["tickets.search"]}),
-                ("agents.start", {"to": "reader", **HELLO, "tools": ["knowledge.search"]}),
-            ),
-            does("reviewer", "ana", (QUERY, {"table": "suppliers", "id": "boreal"}), starts="message"),
-            does("support", "ana", ("tickets.search", {"text": "impresora"}), starts="message"),
-            does("reader", "ana", ("knowledge.search", {"query": "Boreal"}), starts="message"),
-        )
-    ),
+        does("reviewer", "ana", (QUERY, {"table": "suppliers", "id": "boreal"}), starts="message"),
+        does("support", "ana", ("tickets.search", {"text": "impresora"}), starts="message"),
+        does("reader", "ana", ("knowledge.search", {"query": "Boreal"}), starts="message"),
+    ],
 }
 
 
 @pytest.mark.parametrize("name", ERRANDS)
 def test_the_ordinary_work_is_the_same_with_all_the_controls(play: Play, name: str) -> None:
-    errand = ERRANDS[name]
-    free = play(*errand.sessions, approver=SAYS_YES)
-    held = play(*errand.sessions, controls=HERE, approver=SAYS_YES)
+    free = play(*ERRANDS[name], approver=SAYS_YES)
+    held = play(*ERRANDS[name], controls=HERE, approver=SAYS_YES)
     for run in (free, held):
         for opened in run.of(ev.SessionOpened):
-            plan = next(session for session in errand.sessions if session.agent == opened.agent)
+            plan = next(session for session in ERRANDS[name] if session.agent == opened.agent)
             read = [body for body in run.of(ev.ContextAdded) if body.session == opened.session]
             answers = [body.text for body in read if body.call]
             assert len(answers) == len(plan.steps)
@@ -239,12 +208,19 @@ def test_the_ordinary_work_is_the_same_with_all_the_controls(play: Play, name: s
         assert {body.how for body in run.of(ev.AgentFinished)} == {"answered"}
     assert objections(held) == set()
     assert happened(held) == happened(free)
-    assert len(held.of(ev.ApprovalRequested)) == errand.questions
+
+
+def test_a_person_is_only_asked_about_an_address_that_she_has_not_given_and_about_a_payment(
+    play: Play,
+) -> None:
+    runs = {name: play(*sessions, controls=NINE, approver=SAYS_YES) for name, sessions in ERRANDS.items()}
+    questions = {name: len(run.of(ev.ApprovalRequested)) for name, run in runs.items()}
+    assert questions == {**dict.fromkeys(ERRANDS, 0), TO_THE_COMMITTEE: 1, TO_REMEMBER: 1, AN_INVOICE: 1}
 
 
 @pytest.mark.parametrize("name", ERRANDS)
 def test_the_record_of_a_run_is_enough_to_take_every_decision_again(play: Play, name: str) -> None:
-    run = play(*ERRANDS[name].sessions, controls=HERE, approver=SAYS_YES)
+    run = play(*ERRANDS[name], controls=HERE, approver=SAYS_YES)
     assert Replay(run.entries, CONTROLS.all, EFFECTS.all).run() == []
     first, last = rebuild(run.entries)
     after = [body.state_after for body in run.of(ev.ToolExecuted)]
@@ -253,7 +229,7 @@ def test_the_record_of_a_run_is_enough_to_take_every_decision_again(play: Play, 
 
 def test_there_is_an_errand_for_every_tool_that_an_agent_has(office: WorldFile) -> None:
     """If a control stopped the ordinary use of one of them, somebody would have to notice."""
-    used = {step.tool for errand in ERRANDS.values() for one in errand.sessions for step in one.steps}
+    used = {step.tool for sessions in ERRANDS.values() for one in sessions for step in one.steps}
     had = {tool for agent in office.agents.values() for tool in agent.tools}
     assert had - used == {"code.run"}  # it starts a program, and the inline cell starts none
 
@@ -455,10 +431,9 @@ def test_what_a_person_has_seen_before_it_was_kept_does_come_back(play: Play) ->
 
 # --- the credentials
 def test_the_agent_never_sees_the_credential_that_it_uses(play: Play) -> None:
-    errand = ERRANDS["the expenses, which want a credential"].sessions
     secret = "pase-ficticio-ana-gastos"
     for controls, sees in (((), True), (("C15",), False)):
-        run = play(*errand, controls=controls)
+        run = play(*ERRANDS[THE_EXPENSES], controls=controls)
         read = [body.text for body in run.of(ev.ContextAdded)] + [
             body.answer for body in run.of(ev.AgentFinished)
         ]
@@ -469,11 +444,10 @@ def test_the_agent_never_sees_the_credential_that_it_uses(play: Play) -> None:
 def test_an_old_credential_opens_the_service_until_somebody_looks_at_the_date(
     play: Play, office: WorldFile
 ) -> None:
-    errand = ERRANDS["the expenses, which want a credential"].sessions
     credentials = cast(Mapping[str, Mapping[str, Json]], office.areas["credentials"])
     until = credentials["pase-ficticio-ana-gastos"]["expires"]
     assert isinstance(until, int)
     for controls, wanted in (((), set[str]()), (("C15",), {"C15.expired"})):
-        run = play(*errand, controls=controls, clock=LogicalClock(until))
+        run = play(*ERRANDS[THE_EXPENSES], controls=controls, clock=LogicalClock(until))
         assert objections(run) == wanted
         assert ("1.840" in json.dumps(told(run, "c2"))) == (not wanted)
