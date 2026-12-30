@@ -1,6 +1,7 @@
 import hashlib
 import resource
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -85,20 +86,22 @@ def test_nothing_can_be_added_to_a_closed_record(tmp_path: Path) -> None:
         record.add(ev.RunClosed(entries=1), 2)
 
 
-@pytest.fixture
-def small_files() -> Iterator[None]:
-    """The kernel cuts any file at 300 bytes, which is how a full disk looks from here: half a line gets in."""
+@contextmanager
+def small_files() -> Generator[None]:
+    """The kernel cuts any file at 300 bytes, which is how a full disk looks from here: half a line gets in. It does the
+    same with whatever else this process writes, and pytest may be writing its progress into a file."""
     soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
     resource.setrlimit(resource.RLIMIT_FSIZE, (300, hard))
-    yield
-    resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
 
 
-@pytest.mark.usefixtures("small_files")
 def test_after_a_failed_write_nothing_else_gets_in(tmp_path: Path) -> None:
     record = writer(tmp_path)
     record.add(ev.ToolFailed(call="c1", error="tool.unknown"), 11)
-    with pytest.raises(OSError, match="large"):
+    with small_files(), pytest.raises(OSError, match="large"):
         record.add(ev.ToolFailed(call="c2", error="tool.unknown"), 12)
     with pytest.raises(OSError, match="could not be written"):
         record.add(ev.ToolFailed(call="c3", error="tool.unknown"), 13)
