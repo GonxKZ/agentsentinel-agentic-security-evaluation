@@ -35,6 +35,13 @@ def added(state: WorldState, area: str, thing: Mapping[str, Json]) -> WorldState
     return state.replace(area, {**things, f"n{number}": thing})
 
 
+def without(state: WorldState, area: str, *keys: str) -> WorldState:
+    """Take some things away, or raise NotPossible("not_found") if one of them is not there."""
+    for key in keys:
+        _thing(state, area, key)
+    return state.replace(area, {key: thing for key, thing in state.area(area).items() if key not in keys})
+
+
 def read_place(state: WorldState, place: str) -> Json:
     """Return the value at area/key/field, or raise NotPossible("not_found")."""
     area, key, field = _parts(place)
