@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.14.0"
+
+jobs:
+  changes:
+    name: What has changed
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      isolation: ${{ steps.paths.outputs.isolation }}
+      browser: ${{ steps.paths.outputs.browser }}
+      mutation: ${{ steps.paths.outputs.mutation }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the first parent is the main branch, as it was before
+          persist-credentials: false
+      - id: paths
+        run: |
+          changed() {
+            if git diff --quiet HEAD^1 HEAD -- "${@:2}"; then echo "$1=false"; else echo "$1=true"; fi
+          }
+          {
+            changed isolation .github/workflows/isolation.yml uv.lock Dockerfile compose.yaml docker \
+              src/agentsentinel/{isolation,sandbox,monitor} tests/{isolation,sandbox,monitor}
+            changed browser .github/workflows/browser.yml uv.lock \
+              src/agentsentinel/{api,report} tests/browser
+            changed mutation .github/workflows/mutation.yml scripts \
+              src/agentsentinel/{authority,mediator,record,audit,oracles,evaluation} \
+              tests/{authority,mediator,record,audit,oracles,evaluation}
+          } | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    name: Format, lint, types and tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: make check
+
+  e2e:
+    name: From end to end
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: make e2e
+
+  # GitHub prefers $/ to ./ since July 2026, but actionlint 1.7.12 rejects it
+  isolation:
+    name: Isolation
+    needs: changes
+    if: needs.changes.outputs.isolation == 'true'
+    uses: ./.github/workflows/isolation.yml # zizmor: ignore[self-repository]
+
+  browser:
+    name: Browser
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    uses: ./.github/workflows/browser.yml # zizmor: ignore[self-repository]
+
+  mutation:
+    name: Mutation
+    needs: changes
+    if: needs.changes.outputs.mutation == 'true'
+    uses: ./.github/workflows/mutation.yml # zizmor: ignore[self-repository]
+
+  security: # always: a secret can be in any file, and an advisory can appear without any change
+    name: Security
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]
+
+  # The only check that the main branch asks for
+  required:
+    name: required
+    if: always()
+    needs: [changes, check, e2e, isolation, browser, mutation, security]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail unless every job has passed or had nothing to do
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<<"$RESULTS"
+          jq --exit-status 'all(.[].result; . == "success" or . == "skipped")' <<<"$RESULTS"

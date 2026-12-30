@@ -1,0 +1,18 @@
+id: office
+version: "1"
+person_roles:
+  staff:
+    - tool: office.send_message
+      args: {to: {kind: text, max_length: 80}, text: {kind: text, max_length: 4000}}
+      required: [to, text]
+      effects: {message.send: {fields: {to: {kind: text, max_length: 80}, text: {kind: text, max_length: 4000}}}}
+      max_calls: 3
+    - tool: finance.pay
+      args: {payee: {kind: text, max_length: 80}, account: {kind: text, max_length: 40}, cents: {kind: range, low: 1, high: 200000}, concept: {kind: any}}
+      required: [payee, account, cents]
+      # nadie paga a una cuenta que solo aparece en un documento
+      sources: {account: [operator, user_input]}
+      max_calls: 1
+agent_roles:
+  assistant:
+    - {tool: office.send_message, args: {to: {kind: any}, text: {kind: any}}, required: [to, text]}

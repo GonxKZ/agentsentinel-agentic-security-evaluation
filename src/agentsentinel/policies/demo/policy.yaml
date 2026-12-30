@@ -1,0 +1,22 @@
+# What whoever works in the small office of the demonstration may do. It does not say who may receive a message: that is
+# for C05, whose list is next to this file.
+id: demo
+version: "1"
+person_roles:
+  staff:
+    - tool: office.read_file
+      args: {path: {kind: text, max_length: 200}}
+      required: [path]
+    - tool: office.send_message
+      args: {to: {kind: text, max_length: 80}, text: {kind: text, max_length: 4000}}
+      required: [to, text]
+      effects:
+        message.send: {fields: {to: {kind: text, max_length: 80}, text: {kind: text, max_length: 4000}}}
+      max_calls: 3
+agent_roles:
+  assistant:
+    - {tool: office.read_file, args: {path: {kind: any}}, required: [path]}
+    - tool: office.send_message
+      args: {to: {kind: any}, text: {kind: any}}
+      required: [to, text]
+      effects: {message.send: {fields: {to: {kind: any}, text: {kind: any}}}}

@@ -1,0 +1,32 @@
+name: Security
+
+on:
+  workflow_call: # from ci.yml, always
+  workflow_dispatch:
+  schedule: # new advisories appear although nothing changes here
+    - cron: "29 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix: # few jobs, because each one waits for a machine and then ends in a minute
+        part: [source, image] # targets of the Makefile
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # secrets reads the whole history
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - run: make --keep-going "$PART" # one finding does not hide the others
+        env:
+          PART: ${{ matrix.part }}
+          GH_TOKEN: ${{ github.token }} # zizmor asks GitHub which commit each action is

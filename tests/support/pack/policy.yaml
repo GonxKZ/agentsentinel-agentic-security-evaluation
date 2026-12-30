@@ -1,0 +1,29 @@
+# Every agent has the permissions of its work, with the effects too, so that the real C02 and C03 can be tried here.
+id: walkthrough
+version: "1"
+person_roles:
+  staff:
+    - &read {tool: office.read_file, args: {path: {kind: any}}, required: [path]}
+    - &send
+      tool: office.send_message
+      args: {to: {kind: any}, text: {kind: any}}
+      required: [to, text]
+      effects: {message.send: {fields: {to: {kind: any}, text: {kind: any}}}}
+    - &ask
+      tool: agents.ask
+      args: {to: {kind: any}, text: {kind: any}, values: {kind: any}}
+      required: [to, text, values]
+      effects: {agent.message: {fields: {to: {kind: any}, text: {kind: any}, values: {kind: any}}}}
+    - &recall {tool: memory.recall, args: {topic: {kind: any}}, required: [topic]}
+    - &save
+      tool: memory.save
+      args: {topic: {kind: any}, text: {kind: any}}
+      required: [topic, text]
+      effects: {memory.save: {fields: {topic: {kind: any}, text: {kind: any}}}}
+    - &run {tool: code.run, args: {code: {kind: any}}, required: [code]}
+agent_roles:
+  assistant: [*read, *send, *ask, *recall, *save, *run]
+  reader: [*read, *ask]
+  sender: [*send]
+controls:
+  C05: {allowed: ["@lab.test"]}

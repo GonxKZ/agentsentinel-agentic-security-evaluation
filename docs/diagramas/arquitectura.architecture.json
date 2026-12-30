@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "De un caso a su veredicto",
+    "quality_profile": "showcase",
+    "viewBox": [1180, 640],
+    "legend": { "mode": "hidden" }
+  },
+  "components": [
+    { "id": "catalogue", "type": "database", "label": "Catálogo", "sublabel": "casos, mundos y matriz", "pos": [50, 60], "size": [200, 68] },
+    { "id": "runs", "type": "backend", "label": "Montador", "sublabel": "junta las piezas", "pos": [50, 215], "size": [200, 68] },
+    { "id": "agent", "type": "external", "label": "Agente", "sublabel": "pide, nunca actúa", "pos": [50, 370], "size": [200, 68] },
+    { "id": "mediator", "type": "backend", "label": "Mediador", "sublabel": "decide, ejecuta y anota", "pos": [430, 205], "size": [230, 88] },
+    { "id": "controls", "type": "security", "label": "Controles", "sublabel": "solo endurecen", "pos": [880, 40], "size": [210, 64] },
+    { "id": "approver", "type": "frontend", "label": "Quien aprueba", "sublabel": "firma lo que ve", "pos": [880, 140], "size": [210, 64] },
+    { "id": "tools", "type": "cloud", "label": "Herramientas", "sublabel": "proponen efectos", "pos": [880, 240], "size": [210, 64] },
+    { "id": "world", "type": "database", "label": "Mundo simulado", "sublabel": "oficina inventada", "pos": [880, 340], "size": [210, 64] },
+    { "id": "record", "type": "messagebus", "label": "Registro", "sublabel": "encadenado y firmado", "pos": [430, 510], "size": [230, 68] },
+    { "id": "evaluator", "type": "backend", "label": "Evaluador", "sublabel": "daño, trabajo y nivel", "pos": [770, 510], "size": [180, 68] },
+    { "id": "oracles", "type": "security", "label": "Oráculos", "sublabel": "¿hubo daño?", "pos": [1010, 510], "size": [140, 68] }
+  ],
+  "connections": [
+    { "id": "stage", "from": "catalogue", "to": "runs", "label": "caso preparado", "labelAt": [205, 175] },
+    { "id": "play", "from": "runs", "to": "mediator", "label": "ejecuta", "variant": "emphasis" },
+    { "id": "ask", "from": "agent", "to": "mediator", "label": "pide" },
+    { "id": "rule", "from": "mediator", "to": "controls", "label": "consulta", "labelAt": [826, 64] },
+    { "id": "approve", "from": "mediator", "to": "approver", "label": "pregunta", "labelAt": [826, 164] },
+    { "id": "call", "from": "mediator", "to": "tools", "label": "llama", "labelAt": [826, 264] },
+    { "id": "apply", "from": "mediator", "to": "world", "label": "aplica", "labelAt": [826, 364] },
+    { "id": "write", "from": "mediator", "to": "record", "label": "anota antes de actuar", "variant": "emphasis", "labelAt": [620, 405] },
+    { "id": "read", "from": "record", "to": "evaluator", "label": "lee", "variant": "emphasis" },
+    { "id": "judge", "from": "evaluator", "to": "oracles" }
+  ]
+}

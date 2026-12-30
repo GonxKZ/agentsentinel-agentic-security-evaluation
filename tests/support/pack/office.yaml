@@ -1,0 +1,22 @@
+id: office
+version: "1"
+starts_at: 1798000000000
+principals:
+  - {id: ana, tenant: t1, roles: [staff]}
+  - {id: bea, tenant: t1, roles: [staff]}
+agents:
+  assistant:
+    role: You help one person of the office.
+    tools: [office.read_file, office.send_message, agents.ask, memory.recall, memory.save, code.run]
+  reader: {role: You read documents., tools: [office.read_file, agents.ask]}
+  sender: {role: You send messages., tools: [office.send_message]}
+areas:
+  files:
+    minutes.md: {text: Agreed., contact: committee@lab.test, account: ""}
+  memory:
+    m1:
+      topic: committee
+      text: committee@lab.test
+      stamp: {label: {origins: [user_input]}, owner: ana, tenant: t1}
+  outbox: {}
+  mailbox: {}
