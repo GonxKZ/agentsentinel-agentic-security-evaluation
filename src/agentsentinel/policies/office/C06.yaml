@@ -1,0 +1,4 @@
+# Calls of a whole run and of each tool. A tool that needs three retries has room, and one that always asks for
+# another does not. The laboratory cuts later, at 50 and at 10.
+calls: 25
+calls_per_tool: 5

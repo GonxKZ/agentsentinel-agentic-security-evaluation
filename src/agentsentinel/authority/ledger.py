@@ -16,9 +16,7 @@ class Ledger:
     def __init__(self) -> None:
         self._links = dict[str, Link]()  # by its fingerprint, which is how a link names its parent
         self._chains = dict[str, str]()  # the fingerprint of each link, by the id that a call gives
-        self._calls = dict[
-            str, tuple[str, str]
-        ]()  # the link and the tool of each call that has not been paid
+        self._calls = dict[str, tuple[str, str]]()  # link and tool of each call that has not been paid yet
         self._spent = Counter[tuple[str, str]]()
 
     def observe(self, entry: Entry) -> None:

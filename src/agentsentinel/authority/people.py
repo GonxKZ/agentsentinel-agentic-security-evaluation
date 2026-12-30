@@ -15,26 +15,26 @@ from agentsentinel.signing import public_key
 PRIVATE, PUBLIC = "approver.key", "approver.pub"
 
 
-def _folder() -> Path:
+def folder() -> Path:
     return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "agentsentinel"
 
 
 def create_keys() -> str:
     """Make the keys the first time, the private one in a file of mode 0600, and return the public one."""
-    folder = _folder()
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _leave(folder / PRIVATE, secrets.token_bytes(32))
+    place = folder()
+    place.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _leave(place / PRIVATE, secrets.token_bytes(32))
     known = public_key(_seed())
-    _leave(folder / PUBLIC, known.encode())
+    _leave(place / PUBLIC, known.encode())
     if own_key() != known:
-        raise BadFile(f"{folder / PUBLIC}: it is not the public key of {PRIVATE}")
+        raise BadFile(f"{place / PUBLIC}: it is not the public key of {PRIVATE}")
     return known
 
 
 def own_key() -> str | None:
     """The public key of whoever approves here, or None if they have not made their keys yet."""
     try:
-        return (_folder() / PUBLIC).read_text().strip()
+        return (folder() / PUBLIC).read_text().strip()
     except FileNotFoundError:
         return None
 
@@ -45,7 +45,7 @@ def answer(asked: ApprovalDocument, accept: bool) -> SignedApproval:
 
 
 def _seed() -> bytes:
-    path = _folder() / PRIVATE
+    path = folder() / PRIVATE
     try:
         seed = path.read_bytes()
     except FileNotFoundError as error:

@@ -33,9 +33,6 @@ class Inbox:
         self._known.add(envelope.message)
         self._last[_line(envelope)] = envelope.number
 
-    def next_number(self, sender: str, link: str, recipient: str) -> int:
-        return self._last.get((sender, link, recipient), 0) + 1
-
     def problems(
         self,
         envelope: Envelope,

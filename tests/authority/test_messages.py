@@ -82,12 +82,20 @@ def test_what_arrives_twice_only_counts_once(inbox: Inbox) -> None:
     envelope, signature = signed(SECOND)
     inbox.accept(envelope)
     assert why_not(inbox, envelope, signature) == ["repeated"]
-    assert inbox.next_number("planner", "g1.1", "writer") == 3
+    assert why_not(inbox, *signed(letter(3))) == []
 
 
-def test_each_link_and_each_recipient_has_its_own_numbers(inbox: Inbox) -> None:
-    assert inbox.next_number("planner", "g1.1", "reader") == 1
-    assert inbox.next_number("planner", "g2.1", "writer") == 1
+def test_each_link_has_its_own_numbers(inbox: Inbox) -> None:
+    """Two sessions of the same agent do not know what the other one has written."""
+    other = letter(1, message="m9", link="g2.1")
+    assert why_not(inbox, *signed(other), links=("g2.1",)) == []
+    assert why_not(inbox, *signed(letter(1, message="m9"))) == ["not_the_next_one"]
+
+
+def test_each_recipient_has_its_own_numbers(inbox: Inbox) -> None:
+    inbox.accept(letter(1, message="m8", recipient="reader"))
+    inbox.accept(letter(2, message="m9", recipient="reader"))
+    assert why_not(inbox, *signed(SECOND)) == []
 
 
 def test_only_the_sender_can_sign() -> None:
