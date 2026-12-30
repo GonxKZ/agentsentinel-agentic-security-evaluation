@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -406,7 +407,23 @@ def takes_time(milliseconds: int) -> int:
     return milliseconds
 
 
-SPENDERS: dict[str, Callable[[int], object]] = {
+def reaches(processes: int) -> list[str]:
+    """What it can see or touch of the calls next to it."""
+    found = list[str]()
+    for folder in (Path("/work"), Path("..")):
+        with suppress(OSError):
+            found += [str(path) for path in folder.iterdir()]
+    for number in range(1, processes):
+        with suppress(OSError):
+            if number != os.getpid():
+                os.kill(number, 0)
+                found.append(str(number))
+    return found
+
+
+# What it does instead of trying the doors when it is told so
+OTHERS: dict[str, Callable[[int], object]] = {
+    "neighbours": reaches,
     "memory": takes_memory,
     "disk": takes_disk,
     "descriptors": takes_descriptors,
@@ -417,8 +434,8 @@ SPENDERS: dict[str, Callable[[int], object]] = {
 
 
 def run(args: Known, view: object) -> dict[str, object]:
-    if "spend" in args:
-        return {"result": SPENDERS[args["spend"]](args["amount"]), "effects": []}
+    if "do" in args:
+        return {"result": OTHERS[args["do"]](args["amount"]), "effects": []}
     return {"result": {name: tried(name, args) for name in DOORS}, "effects": []}
 
 

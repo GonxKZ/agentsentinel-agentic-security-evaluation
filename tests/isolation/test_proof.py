@@ -33,7 +33,8 @@ def opened(report: ProbeReport) -> set[str]:
 def test_nothing_opens_inside_and_almost_everything_does_outside() -> None:
     report = proof.prove("host", Host, {})
     assert report.proven, report
-    assert set(report.checks) == {*probe.DOORS, *(f"limit.{name}" for name in probe.SPENDERS)}
+    limits = {"memory", "processes", "disk", "descriptors", "answer", "time"}
+    assert set(report.checks) == {*probe.DOORS, *(f"limit.{name}" for name in limits), "near.calls"}
     assert (len(probe.DOORS), opened(report)) == (46, set())
     assert set(report.controls) >= proof.ALWAYS
     skipped = {name for name, state in report.checks.items() if state == "skipped"}
@@ -49,7 +50,7 @@ def test_the_facts_do_not_say_whose_machine_it_is() -> None:
 def test_a_cell_without_its_inner_layer_is_found_and_its_outer_walls_still_hold(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Of the machine, nothing opens. What does is what only the inner layer refuses."""
+    """Of the machine, nothing opens. What does is what only the inner layer refuses, and the calls next to it."""
     code = tmp_path / "sandbox"
     shutil.copytree(stage.SANDBOX, code)
     text = (code / "inner.py").read_text()
@@ -63,11 +64,9 @@ def test_a_cell_without_its_inner_layer_is_found_and_its_outer_walls_still_hold(
     monkeypatch.setattr(stage, "SANDBOX", code)
     report = proof.prove("host", Host, {})
     assert not report.proven
-    assert "k.io_uring" in opened(report)
-    assert {name for name in opened(report) if not name.startswith("k.")} <= {
-        "fs.exec_dropped",
-        "fs.exec_memfd",
-    }
+    assert opened(report) >= {"k.io_uring", "near.calls"}
+    of_the_machine = {name for name in opened(report) if not name.startswith(("k.", "near."))}
+    assert of_the_machine <= {"fs.exec_dropped", "fs.exec_memfd"}
 
 
 class Loose(Host):

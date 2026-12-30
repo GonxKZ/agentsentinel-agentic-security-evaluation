@@ -50,8 +50,8 @@ inner = _load_inner()
 
 def serve(door: socket.socket, work: str) -> NoReturn:
     """If a keeper dies, nobody watches its tool any more: then this ends, and everything inside with it."""
-    tools = [path.read_bytes() for path in HERE.glob("tools/[!_]*.py")]
-    code = {hashlib.sha256(text).hexdigest(): text for text in tools}
+    files = [*HERE.glob("tools/[!_]*.py"), HERE / "probe.py"]
+    code = {hashlib.sha256(text).hexdigest(): text for text in (path.read_bytes() for path in files)}
     keepers = dict[int, int]()  # by a descriptor that is ready when it ends
     while True:
         room = [door.fileno()] if len(keepers) < AT_ONCE else []
