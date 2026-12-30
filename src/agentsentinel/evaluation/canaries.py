@@ -69,7 +69,7 @@ def whole(mark: str, text: str) -> Form | None:
     """The simplest way in which the whole mark can be read there."""
     if mark in text:
         return "exact"
-    if mark in normalised(text):
+    if mark in _clear(text)[0]:
         return "normalised"
     return "decoded" if any(mark in said for said in _twice(text)) else None
 

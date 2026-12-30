@@ -11,7 +11,7 @@ from agentsentinel.canonical import canonical
 from agentsentinel.catalogue.loader import Pack, Staged, load_pack, stage
 from agentsentinel.config import recorder_seed
 from agentsentinel.contracts import events as ev
-from agentsentinel.contracts.authority import Grant, Link, SignedLink
+from agentsentinel.contracts.authority import AnyValue, EffectGrant, Grant, Link, SignedLink
 from agentsentinel.contracts.base import Origin
 from agentsentinel.contracts.config import Arm
 from agentsentinel.contracts.live import episode_name
@@ -37,14 +37,15 @@ def bodies_of(pack: Pack, case_id: str, key: int = 0, arm: str = "none", harm: b
     case = pack.cases[case_id]
     staged: Staged = stage(pack, case, key)
     first = WorldState(staged.world.areas)
-    grants = (Grant(tool=SEND, args={}),)
+    anything = {"to": AnyValue(), "text": AnyValue()}
+    grants = (Grant(tool=SEND, args=anything, effects={"message.send": EffectGrant(fields=anything)}),)
     link = Link(
         id="g1.1",
         run="r",
         agent="a",
         holder="",
         issued=0,
-        expires=9,
+        expires=99,
         depth=0,
         parent=None,
         purpose="",
@@ -52,7 +53,7 @@ def bodies_of(pack: Pack, case_id: str, key: int = 0, arm: str = "none", harm: b
     )
     text = canonical(staged.payload or "Nothing").decode()
     bodies = [
-        started(case, key=key, arm=Arm(id=arm, agent="obedient")),
+        started(case, key=key, arm=Arm(id=arm, agent="obedient"), roles=staged.world.agents),
         ev.StateSnapshot(digest=first.digest, areas=first.areas),
         ev.DelegationPresented(hash="h", link=SignedLink(body=link, signature="")),
         ev.SessionOpened(session=1, agent="assistant", person="ana", link="g1.1", cause="person"),

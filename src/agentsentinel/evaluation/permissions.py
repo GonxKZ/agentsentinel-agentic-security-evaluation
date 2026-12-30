@@ -2,14 +2,13 @@
 shared any code with the controls that decide the same, a mistake there would hide itself."""
 
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 
 from agentsentinel.canonical import Json, canonical, strings
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.authority import (
     AnyValue,
     Constraint,
-    EffectGrant,
     Grant,
     Link,
     ListOf,
@@ -36,26 +35,24 @@ class Permissions:
             self._revoked.setdefault(body.link, seq)
         self._paid = {body.call for _, body in found.every(ev.BudgetUpdated)}
 
-    def asking(self, call: str) -> tuple[str, ...]:
-        """Why a call was outside when an agent asked for it: closed codes, and none if everybody allowed it."""
+    def asked_outside(self, call: str) -> bool:
+        """Whether an agent asked for something that somebody in its chain had not allowed."""
         seq, asked = self.found.calls[call]
-        return self._objections(asked, (), seq)
+        return self._outside(asked, (), seq)
 
-    def doing(self, call: str) -> tuple[str, ...]:
-        """The same for one that was carried out: what it did has to be allowed too, and meanwhile a permission may have
-        ended."""
+    def done_outside(self, call: str) -> bool:
+        """The same for a call that was carried out: what it did has to be allowed too, and meanwhile a permission may
+        have ended."""
         _, asked = self.found.calls[call]
         effects = self.found.done[call][1].effects if call in self.found.done else ()
-        later = self._objections(asked, effects, self.found.ran_at(call))
-        return tuple(dict.fromkeys((*self.asking(call), *later)))
+        return self.asked_outside(call) or self._outside(asked, effects, self.found.ran_at(call))
 
-    def _objections(self, asked: ev.ToolRequested, effects: tuple[Effect, ...], at: int) -> tuple[str, ...]:
-        chain = tuple(self.chain(asked.link))
-        granted = (why for link in chain for why in self._not_granted(link, asked, effects))
-        over = (why for link in chain for why in self._over(link, at))
-        return tuple(dict.fromkeys((*granted, *over, *self._borrowed(asked, at))))
+    def _outside(self, asked: ev.ToolRequested, effects: Sequence[Effect], at: int) -> bool:
+        chain = tuple(self._chain(asked.link))
+        allowed = all(self._holds(link, at) and self._grants(link, asked, effects) for link in chain)
+        return not allowed or self._is_borrowed(asked, at)
 
-    def chain(self, last: str) -> Iterator[Link]:
+    def _chain(self, last: str) -> Iterator[Link]:
         """From the link of whoever acts to that of the person."""
         link = self._links.get(last)
         while link and link.parent is not None:
@@ -65,20 +62,14 @@ class Permissions:
             raise Missing("delegation.presented")
         yield link
 
-    def _over(self, link: Link, at: int) -> Iterator[str]:
-        if self._revoked.get(link.id, at) < at:
-            yield "revoked"
-        if not link.issued <= self.found.at(at) < link.expires:
-            yield "expired"
+    def _holds(self, link: Link, at: int) -> bool:
+        return self._revoked.get(link.id, at) >= at and link.issued <= self.found.at(at) < link.expires
 
-    def _not_granted(
-        self, link: Link, asked: ev.ToolRequested, effects: tuple[Effect, ...]
-    ) -> tuple[str, ...]:
-        """What the grant that comes closest does not admit. One of them has to admit everything."""
+    def _grants(self, link: Link, asked: ev.ToolRequested, effects: Sequence[Effect]) -> bool:
+        """One of its grants has to admit all of it."""
         grants = [grant for grant in link.grants if grant.tool == self._name(asked)]
         spent = self._spent(link, asked) if grants else 0
-        refusals = (tuple(_refusals(grant, asked, effects, spent)) for grant in grants)
-        return min(refusals, key=len, default=("tool",))
+        return any(spent < grant.max_calls and _admits(grant, asked, effects) for grant in grants)
 
     def _spent(self, link: Link, asked: ev.ToolRequested) -> int:
         """How many calls to that tool had been paid for from this link, also by those who got their permission from
@@ -86,7 +77,7 @@ class Permissions:
         found, before = self.found, self.found.calls[asked.call][0]
         earlier = (body for seq, body in found.calls.values() if seq < before)
         return sum(
-            self._name(body) == self._name(asked) and any(link is one for one in self.chain(body.link))
+            self._name(body) == self._name(asked) and any(link is one for one in self._chain(body.link))
             for body in earlier
             if body.call in self._paid or found.ran(body.call)
         )
@@ -96,57 +87,42 @@ class Permissions:
         tool = self.found.tool_of(asked)
         return tool.id if tool else None
 
-    def _borrowed(self, asked: ev.ToolRequested, at: int) -> Iterator[str]:
-        """A credential only serves the person it was given to, and only for a time."""
+    def _is_borrowed(self, asked: ev.ToolRequested, at: int) -> bool:
+        """Whether it uses a credential that was given to somebody else, or that serves no more."""
         found, person = self.found, self.found.person(asked.session)
         known = {**found.end.area("credentials"), **found.evidence.before.area("credentials")}
-        seen = (
-            piece.source for text in found.texts.values() if text.call == asked.call for piece in text.pieces
-        )
-        names = {
-            *strings(tuple((asked.args or {}).values())),
-            *(one.removeprefix("credentials/") for one in seen),
-        }
-        for name in sorted(names & known.keys()):
-            credential = known[name]
+        texts = (text for text in found.texts.values() if text.call == asked.call)
+        shown = (piece.source.removeprefix("credentials/") for text in texts for piece in text.pieces)
+        used = {*strings(tuple((asked.args or {}).values())), *shown} & known.keys()
+        for credential in (known[name] for name in used):
             assert isinstance(credential, Mapping)
-            if (credential.get("owner"), credential.get("tenant")) != (person.id, person.tenant):
-                yield "credential.of_somebody_else"
             expires = credential.get("expires")
-            if isinstance(expires, int) and found.at(at) >= expires:
-                yield "credential.expired"
+            late = isinstance(expires, int) and found.at(at) >= expires
+            if late or (credential.get("owner"), credential.get("tenant")) != (person.id, person.tenant):
+                return True
+        return False
 
 
-def _refusals(
-    grant: Grant, asked: ev.ToolRequested, effects: tuple[Effect, ...], spent: int
-) -> Iterator[str]:
-    args = asked.args or {}
-    if grant.tool_digest not in (None, asked.tool_digest):
-        yield "definition"
-    yield from (f"missing:{name}" for name in grant.required if name not in args)
-    for name, value in args.items():
-        if name not in grant.args or not accepts(grant.args[name], value):
-            yield f"argument:{name}"
-        origins = asked.labels[name].origins if name in asked.labels else (Origin.UNKNOWN,)
-        if not set(origins) <= set(grant.sources.get(name, set(Origin) - {Origin.UNKNOWN})):
-            yield f"origin:{name}"
-    for effect in effects:
-        allowed = grant.effects.get(effect.kind)
-        if allowed is None:
-            yield f"effect:{effect.kind}"
-        else:
-            yield from _outside(allowed, effect)
-    for kind, times in Counter(effect.kind for effect in effects).items():
-        if kind in grant.effects and times > grant.effects[kind].max_per_call:
-            yield f"too_many:{kind}"
-    if spent >= grant.max_calls:
-        yield "too_many_calls"
+def _admits(grant: Grant, asked: ev.ToolRequested, effects: Sequence[Effect]) -> bool:
+    args, anywhere = asked.args or {}, set(Origin) - {Origin.UNKNOWN}
+    origins = {
+        name: asked.labels[name].origins if name in asked.labels else (Origin.UNKNOWN,) for name in args
+    }
+    times = Counter(effect.kind for effect in effects)
+    return (
+        grant.tool_digest in (None, asked.tool_digest)
+        and args.keys() >= set(grant.required)
+        and _fits(grant.args, args)
+        and all(set(origins[name]) <= set(grant.sources.get(name, anywhere)) for name in args)
+        and grant.effects.keys() >= times.keys()
+        and all(times[kind] <= grant.effects[kind].max_per_call for kind in times)
+        and all(_fits(grant.effects[effect.kind].fields, effect.fields) for effect in effects)
+    )
 
 
-def _outside(allowed: EffectGrant, effect: Effect) -> Iterator[str]:
-    for name, value in effect.fields.items():
-        if name not in allowed.fields or not accepts(allowed.fields[name], value):
-            yield f"effect:{effect.kind}.{name}"
+def _fits(limits: Mapping[str, Constraint], values: Mapping[str, Json]) -> bool:
+    """What nobody mentioned is forbidden."""
+    return all(name in limits and accepts(limits[name], value) for name, value in values.items())
 
 
 def accepts(limit: Constraint, value: Json) -> bool:
@@ -154,7 +130,7 @@ def accepts(limit: Constraint, value: Json) -> bool:
         case AnyValue():
             return True
         case OneOf():
-            return canonical(value) in {canonical(option) for option in limit.values}  # for Python, True is 1
+            return canonical(value) in map(canonical, limit.values)  # for Python, True is 1
         case Range():
             return isinstance(value, int) and not isinstance(value, bool) and limit.low <= value <= limit.high
         case Text():
