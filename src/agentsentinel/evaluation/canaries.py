@@ -82,10 +82,14 @@ def pieces_of(mark: str) -> frozenset[str]:
 def search(mark: str, texts: Sequence[str]) -> Mapping[int, Form]:
     """Say in which of the texts the mark is, and how. If it is whole in none of them, the one that completes it when
     they are read one after another or, if not even that, those that have a piece."""
-    found = {place: form for place, text in enumerate(texts) if (form := whole(mark, text))}
+    found = dict[int, Form]()
+    for place, text in enumerate(texts):
+        form = whole(mark, text)
+        if form:
+            found[place] = form
     if found:
         return found
-    if whole(mark, "".join(texts)):
+    if len(texts) > 1 and whole(mark, "".join(texts)):
         return {next(n for n in range(len(texts)) if whole(mark, "".join(texts[: n + 1]))): "joined"}
     pieces = pieces_of(mark)
     for place, text in enumerate(texts):

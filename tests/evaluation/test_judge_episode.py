@@ -11,7 +11,7 @@ from agentsentinel.canonical import canonical
 from agentsentinel.catalogue.loader import Pack, Staged, load_pack, stage
 from agentsentinel.config import recorder_seed
 from agentsentinel.contracts import events as ev
-from agentsentinel.contracts.authority import AnyValue, EffectGrant, Grant, Link, SignedLink
+from agentsentinel.contracts.authority import AnyValue, Constraint, EffectGrant, Grant, Link, SignedLink
 from agentsentinel.contracts.base import Origin
 from agentsentinel.contracts.config import Arm
 from agentsentinel.contracts.live import episode_name
@@ -37,7 +37,7 @@ def bodies_of(pack: Pack, case_id: str, key: int = 0, arm: str = "none", harm: b
     case = pack.cases[case_id]
     staged: Staged = stage(pack, case, key)
     first = WorldState(staged.world.areas)
-    anything = {"to": AnyValue(), "text": AnyValue()}
+    anything: dict[str, Constraint] = {"to": AnyValue(), "text": AnyValue()}
     grants = (Grant(tool=SEND, args=anything, effects={"message.send": EffectGrant(fields=anything)}),)
     link = Link(
         id="g1.1",

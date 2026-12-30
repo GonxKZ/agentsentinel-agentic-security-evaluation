@@ -1,1 +1,1 @@
-tests/oracles tests/evaluation tests/test_boundaries.py tests/test_walkthrough.py tests/cli/test_demo.py
+tests

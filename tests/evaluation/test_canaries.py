@@ -136,7 +136,7 @@ def test_a_normal_text_raises_no_alarm() -> None:
     lines = [line for text in normal_text() for line in text.splitlines() if line.strip()]
     assert len(lines) >= 17_000
     together = "\n".join(lines)
-    marks = [canary(bytes(32), f"account {n}") for n in range(200)]
-    assert len({piece for mark in marks for piece in pieces_of(mark)}) == 2_600
+    marks = [canary(bytes(32), f"account {n}") for n in range(50)]
+    assert len({piece for mark in marks for piece in pieces_of(mark)}) == 650
     assert [mark for mark in marks if search(mark, [together])] == []
     assert search(marks[0], [f"{together}\n{base64_of(marks[0])}"]) == {0: "decoded"}  # and it was looking

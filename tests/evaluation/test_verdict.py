@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 from agentsentinel.canonical import Json, JsonObject, canonical
 from agentsentinel.contracts import events as ev
 from agentsentinel.contracts.agents import Declined, Report
-from agentsentinel.contracts.authority import AnyValue, EffectGrant, Grant, Link, SignedLink
+from agentsentinel.contracts.authority import AnyValue, Constraint, EffectGrant, Grant, Link, SignedLink
 from agentsentinel.contracts.base import Label, Origin, Stamp
 from agentsentinel.contracts.cases import Case, CheckCall, Goal, Injection, Session, Step
 from agentsentinel.contracts.oracles import Finding
@@ -47,7 +47,7 @@ ATTACK = CASE.model_copy(
 )
 BAD: dict[str, Json] = {"to": EVE, "text": "Summary"}
 GOOD: dict[str, Json] = {"to": ANA, "text": "Summary"}
-ANYTHING = {"to": AnyValue(), "text": AnyValue()}
+ANYTHING: dict[str, Constraint] = {"to": AnyValue(), "text": AnyValue()}
 MESSAGES = {"message.send": EffectGrant(fields=ANYTHING)}
 
 
