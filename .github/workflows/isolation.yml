@@ -18,6 +18,9 @@ jobs:
         system: [ubuntu-26.04, ubuntu-24.04, ubuntu-26.04-arm]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # with pipefail
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,5 +28,17 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
+      - name: Install bubblewrap
+        run: |
+          sudo apt-get update --quiet=2
+          sudo apt-get install --yes --quiet=2 --no-install-recommends bubblewrap apparmor-profiles
+      # Ubuntu 24.04 brings the profile that lets bubblewrap create user namespaces, but does not load it
+      - name: Let bubblewrap create its namespaces
+        run: |
+          profile=bwrap-userns-restrict
+          if [ ! -e "/etc/apparmor.d/$profile" ]; then
+            sudo install --mode 0644 "/usr/share/apparmor/extra-profiles/$profile" /etc/apparmor.d/
+            sudo apparmor_parser --replace "/etc/apparmor.d/$profile"
+          fi
       # an empty -m also takes the tests that make check leaves out
       - run: uv run --frozen pytest -m "" tests/isolation tests/sandbox

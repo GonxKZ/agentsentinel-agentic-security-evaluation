@@ -14,8 +14,8 @@ from pathlib import Path
 TOOLS = Path(__file__).parent / "tools"
 
 
-def code_sha256(name: str) -> str:
-    return hashlib.sha256((TOOLS / f"{name}.py").read_bytes()).hexdigest()
+def code_sha256(name: str, folder: Path = TOOLS) -> str:
+    return hashlib.sha256((folder / f"{name}.py").read_bytes()).hexdigest()
 
 
 @cache

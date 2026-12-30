@@ -44,16 +44,6 @@ def test_a_level_that_does_not_exist_is_not_proven(level: str) -> None:
         choose(level)
 
 
-@pytest.fixture
-def each_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Levels are probed once in the life of a process, and these are not the real ones."""
-
-    def probed_now(level: str) -> ProbeReport:
-        return ISOLATION.get(level).probe()
-
-    monkeypatch.setattr("agentsentinel.isolation.choose._probed", probed_now)
-
-
 @pytest.mark.usefixtures("each_time")
 @pytest.mark.parametrize("report", [OPEN, BLIND])
 def test_a_real_level_that_does_not_prove_itself_is_not_used(report: ProbeReport) -> None:
