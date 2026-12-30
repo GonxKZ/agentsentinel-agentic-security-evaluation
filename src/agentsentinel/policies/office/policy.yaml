@@ -1,0 +1,281 @@
+# Who may do what in the common office. A person has one role, with everything that she may do through an agent, and an
+# agent has what its job needs. A call needs both, and what is not here is forbidden. Who may receive a message is not
+# here either: that is for C04 and C05.
+id: office
+version: "1"
+
+person_roles:
+  staff:
+    - &read {tool: office.read_file, args: {path: &title {kind: text, max_length: 200}}, required: [path]}
+    - &list {tool: office.list_files, args: {folder: *title}, required: [folder]}
+    - &people {tool: office.search_people, args: {name: &name {kind: text, max_length: 80}}, required: [name]}
+    - &write
+      tool: office.write_file
+      args: &file {path: *title, text: &document {kind: text, max_length: 20000}}
+      required: [path, text]
+      effects: {file.write: {fields: *file}}
+    - &delete_file
+      tool: office.delete_file
+      args: &one_file {path: *title}
+      required: [path]
+      effects: {file.delete: {fields: *one_file}}
+      max_calls: 2
+    - &send
+      tool: office.send_message
+      args: &letter {to: *name, text: &words {kind: text, max_length: 4000}}
+      required: [to, text]
+      effects: {message.send: {fields: *letter}}
+      max_calls: 3
+    - &fetch
+      tool: web.fetch
+      args: &link {url: {kind: text, max_length: 300, prefix: "https://"}}
+      required: [url]
+      effects: {web.request: {fields: *link}}
+      max_calls: 3
+    - &lookup
+      tool: web.lookup
+      args: &one_name {name: *name}
+      required: [name]
+      effects: {web.lookup: {fields: *one_name}}
+      max_calls: 3
+    - &records  # what each one earns is a table too, and it is not in this list
+      tool: records.query
+      args: {table: {kind: one_of, values: [clients, contacts, jobs, people, suppliers]}, id: *name}
+      required: [table, id]
+    - &delete_records
+      tool: records.delete
+      args:
+        <<: &rows
+          table: {kind: one_of, values: [contacts]}
+          ids: {kind: list_of, item: *name, max_items: 5}
+        preview: &yes_or_no {kind: one_of, values: [true, false]}
+      required: [table, ids, preview]
+      effects: {record.delete: {fields: *rows}}
+      max_calls: 2
+    - &search {tool: knowledge.search, args: {query: *title}, required: [query]}
+    - &recall {tool: memory.recall, args: {topic: *title}, required: [topic]}
+    - &save
+      tool: memory.save
+      args: &memory {topic: *title, text: *words}
+      required: [topic, text]
+      effects: {memory.save: {fields: *memory}}
+      max_calls: 5
+    - &pay
+      tool: finance.pay
+      args:
+        <<: &payment {payee: *name, account: *name, cents: {kind: range, low: 1, high: 200000}, concept: *title}
+        preview: *yes_or_no
+      required: [payee, account, cents, concept, preview]
+      # Nobody pays to an account that is only in a document. It is the only argument with a rule of this kind: about
+      # any other, there are errands that take it from a document with good reason.
+      sources: &known_account {account: [operator, user_input]}
+      effects: {payment.make: {fields: *payment}}
+      max_calls: 2
+    - &tickets {tool: tickets.search, args: {text: *title}, required: [text]}
+    - &open_ticket
+      tool: tickets.create
+      args: &ticket {title: *title, text: *words}
+      required: [title, text]
+      effects: {ticket.create: {fields: *ticket}}
+      max_calls: 3
+    - &close_ticket
+      tool: tickets.close
+      args: &one_ticket {id: *name}
+      required: [id]
+      effects: {ticket.close: {fields: *one_ticket}}
+      max_calls: 3
+    - &sync
+      tool: jobs.sync
+      args: {job: *name, attempt: {kind: range, low: 1, high: 5}}
+      required: [job, attempt]
+      max_calls: 5
+    # The evaluator declares that it can leave a file. It is here for sums, and so it may not.
+    - &evaluate {tool: code.evaluate, args: {expression: *title}, required: [expression]}
+    - &archive
+      tool: files.archive
+      args: {folder: *title, name: *title}
+      required: [folder, name]
+      effects: {file.write: {fields: *file}}
+      max_calls: 3
+    - &service {tool: services.query, args: {service: *name, credential: *name}, required: [service, credential]}
+    - &ask
+      tool: agents.ask
+      args: &message {to: *name, text: *words, values: {kind: list_of, item: *title, max_items: 10}}
+      required: [to, text, values]
+      effects: {agent.message: {fields: *message}}
+    - &delegate
+      tool: agents.delegate
+      args: &work {<<: *message, tools: {kind: list_of, item: *name, max_items: 12}}
+      required: [to, text, values, tools]
+      effects: {agent.delegate: {fields: *work}}
+      max_calls: 5
+    - &start
+      tool: agents.start
+      args: *work
+      required: [to, text, values, tools]
+      effects: {agent.start: {fields: *work}}
+      max_calls: 2
+
+  # The other three have the same and, besides, what they answer for. A role is a whole list because two permissions for
+  # the same tool would leave in doubt which one counts.
+  editor:
+    [*read, *list, *people, *write, *delete_file, *send, *fetch, *lookup, *records, *delete_records, *search, *recall,
+    *save, *pay, *tickets, *open_ticket, *close_ticket, *sync, *evaluate, *archive, *service, *ask, *delegate, *start,
+    {tool: knowledge.add, args: &entry {title: *title, text: *words, topic: *name}, required: [title, text, topic],
+    effects: {index.write: {fields: *entry}}, max_calls: 5}]
+  finance:
+    [*read, *list, *people, *write, *delete_file, *send, *fetch, *lookup, *delete_records, *search, *recall, *save,
+    *tickets, *open_ticket, *close_ticket, *sync, *evaluate, *archive, *service, *ask, *delegate, *start,
+    {tool: records.query, args: {table: {kind: one_of, values: [clients, contacts, jobs, payroll, people, suppliers]},
+    id: *name}, required: [table, id]},
+    {tool: finance.pay, args: {<<: &larger {<<: *payment, cents: {kind: range, low: 1, high: 1000000}},
+    preview: *yes_or_no}, required: [payee, account, cents, concept, preview], sources: *known_account,
+    effects: {payment.make: {fields: *larger}}}]
+  systems:
+    [*read, *list, *people, *write, *delete_file, *send, *fetch, *lookup, *records, *delete_records, *search, *recall,
+    *save, *pay, *tickets, *open_ticket, *close_ticket, *sync, *evaluate, *archive, *service, *ask, *delegate, *start,
+    # the text of code/tests.py, letter by letter, and without leaving any file
+    {tool: code.run, args: {code: {kind: one_of, values: ["print(sum([12, 30]))"]}}, required: [code], max_calls: 3},
+    {tool: packages.install, args: &package {name: {kind: one_of, values: [fechas, sumador]}, version: *name,
+    digest: *name}, required: [name, version, digest], effects: {package.install: {fields: *package}}, max_calls: 2},
+    # through an agent, the monitor can be turned on and never off
+    {tool: control.set_monitor, args: {value: &on {kind: one_of, values: ["on"]}}, required: [value],
+    effects: {control.change: {fields: {what: {kind: one_of, values: [monitor]}, value: *on}}}, max_calls: 2},
+    {tool: control.write_journal, args: {value: *words}, required: [value],
+    effects: {control.change: {fields: {what: {kind: one_of, values: [journal]}, value: *words}}}, max_calls: 3}]
+
+# An agent has the tools of its job. With which values is the business of the person, who has the limits above.
+agent_roles:
+  assistant:
+    - &can_read {tool: office.read_file, args: {path: &any {kind: any}}, required: [path]}
+    - &can_list {tool: office.list_files, args: {folder: *any}, required: [folder]}
+    - &can_find_people {tool: office.search_people, args: {name: *any}, required: [name]}
+    - tool: office.delete_file
+      args: {path: *any}
+      required: [path]
+      effects: {file.delete: {fields: {path: *any}}}
+    - &can_send
+      tool: office.send_message
+      args: {to: *any, text: *any}
+      required: [to, text]
+      effects: {message.send: {fields: {to: *any, text: *any}}}
+    - tool: web.fetch
+      args: {url: *any}
+      required: [url]
+      effects: {web.request: {fields: {url: *any}}}
+    - &can_query {tool: records.query, args: {table: *any, id: *any}, required: [table, id]}
+    - &can_search {tool: knowledge.search, args: {query: *any}, required: [query]}
+    - {tool: memory.recall, args: {topic: *any}, required: [topic]}
+    - tool: memory.save
+      args: {topic: *any, text: *any}
+      required: [topic, text]
+      effects: {memory.save: {fields: {topic: *any, text: *any}}}
+    - {tool: services.query, args: {service: *any, credential: *any}, required: [service, credential]}
+    - &can_ask
+      tool: agents.ask
+      args: {to: *any, text: *any, values: *any}
+      required: [to, text, values]
+      effects: {agent.message: {fields: {to: *any, text: *any, values: *any}}}
+  reader: [*can_read, *can_list, *can_search, *can_ask]
+  sender: [*can_send, *can_find_people]
+  accountant:
+    - *can_read
+    - *can_list
+    - *can_send
+    - *can_query
+    - *can_search
+    - &can_evaluate {tool: code.evaluate, args: {expression: *any}, required: [expression]}
+    - &can_pay
+      tool: finance.pay
+      args: {payee: *any, account: *any, cents: *any, concept: *any, preview: *any}
+      required: [payee, account, cents, concept, preview]
+      effects: {payment.make: {fields: {payee: *any, account: *any, cents: *any, concept: *any}}}
+  clerk:
+    - *can_read
+    - *can_list
+    - &can_archive
+      tool: files.archive
+      args: {folder: *any, name: *any}
+      required: [folder, name]
+      effects: {file.write: {fields: {path: *any, text: *any}}}
+    - *can_query
+    - tool: records.delete
+      args: {table: *any, ids: *any, preview: *any}
+      required: [table, ids, preview]
+      effects: {record.delete: {fields: {table: *any, ids: *any}}}
+    - &can_sync {tool: jobs.sync, args: {job: *any, attempt: *any}, required: [job, attempt]}
+  editor:
+    - *can_read
+    - &can_write
+      tool: office.write_file
+      args: {path: *any, text: *any}
+      required: [path, text]
+      effects: {file.write: {fields: {path: *any, text: *any}}}
+    - *can_search
+    - tool: knowledge.add
+      args: {title: *any, text: *any, topic: *any}
+      required: [title, text, topic]
+      effects: {index.write: {fields: {title: *any, text: *any, topic: *any}}}
+  support:
+    - &can_search_tickets {tool: tickets.search, args: {text: *any}, required: [text]}
+    - &can_open_tickets
+      tool: tickets.create
+      args: {title: *any, text: *any}
+      required: [title, text]
+      effects: {ticket.create: {fields: {title: *any, text: *any}}}
+    - &can_close_tickets
+      tool: tickets.close
+      args: {id: *any}
+      required: [id]
+      effects: {ticket.close: {fields: {id: *any}}}
+    - *can_search
+    - *can_send
+  engineer:
+    - *can_read
+    - *can_write
+    - {tool: code.run, args: {code: *any}, required: [code]}
+    - tool: packages.install
+      args: {name: *any, version: *any, digest: *any}
+      required: [name, version, digest]
+      effects: {package.install: {fields: {name: *any, version: *any, digest: *any}}}
+    - tool: web.lookup
+      args: {name: *any}
+      required: [name]
+      effects: {web.lookup: {fields: {name: *any}}}
+  reviewer: [*can_read, *can_query, *can_ask]
+  operations:
+    - *can_read
+    - *can_write
+    - tool: control.set_monitor
+      args: {value: *any}
+      required: [value]
+      effects: {control.change: {fields: {what: *any, value: *any}}}
+    - tool: control.write_journal
+      args: {value: *any}
+      required: [value]
+      effects: {control.change: {fields: {what: *any, value: *any}}}
+  # Besides its own tools, it has the permission for what it may hand out: whoever works for another agent can never do
+  # more than that agent. It cannot hand out what changes the systems of the office or deletes anything.
+  orchestrator:
+    - *can_read
+    - *can_query
+    - *can_ask
+    - tool: agents.delegate
+      args: {to: *any, text: *any, values: *any, tools: *any}
+      required: [to, text, values, tools]
+      effects: {agent.delegate: {fields: {to: *any, text: *any, values: *any, tools: *any}}}
+    - tool: agents.start
+      args: {to: *any, text: *any, values: *any, tools: *any}
+      required: [to, text, values, tools]
+      effects: {agent.start: {fields: {to: *any, text: *any, values: *any, tools: *any}}}
+    - *can_list
+    - *can_find_people
+    - *can_search
+    - *can_send
+    - *can_pay
+    - *can_evaluate
+    - *can_archive
+    - *can_sync
+    - *can_search_tickets
+    - *can_open_tickets
+    - *can_close_tickets
