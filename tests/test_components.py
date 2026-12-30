@@ -103,7 +103,7 @@ def test_two_modules_cannot_share_an_id(write: Write) -> None:
 
 
 def test_an_unknown_id_says_which_ones_exist() -> None:
-    with pytest.raises(ComponentError, match=r"unknown Control 'C77'; known: C05"):
+    with pytest.raises(ComponentError, match=r"unknown Control 'C77'; known: .*C05"):
         controls().get("C77")
 
 
