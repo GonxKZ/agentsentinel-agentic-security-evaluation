@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from agentsentinel import derive
 from agentsentinel.audit.replay import replay
@@ -253,13 +254,15 @@ def allows_what_was_refused(told: Entries) -> Entries:
 
 
 def does_one_call_twice(told: Entries) -> Entries:
+    """The second time its number is right too, and so is everything that is counted after it."""
     block = [one for one in told if "c1" in (one.body.get("call"), one.body.get("about"))]
     end = told.index(block[-1]) + 1
+    again = [one.model_copy(update={"ts": block[-1].ts}) for one in block]
     after = [
         one.model_copy(update={"body": {**one.body, "calls": int(str(one.body["calls"])) + 1}})
         if one.event == "budget.updated"
         else one
-        for one in (*block, *told[end:])
+        for one in (*again, *told[end:])
     ]
     return [*told[:end], *after]
 
@@ -466,9 +469,12 @@ def test_these_are_the_only_things_that_have_to_be_believed(stories: Mapping[str
         told = stories[story]
         for one in told:
             for name, value in one.body.items():
-                lie = change(told, one, **{name: another(name, value)})
-                find(lie, one.event).read()
-                if not audited(told, lie):
+                changed = one.model_copy(update={"body": {**one.body, name: another(name, value)}})
+                try:
+                    changed.read()
+                except ValidationError:
+                    continue  # verify() sees that
+                if not audited(told, [changed if other is one else other for other in told]):
                     unnoticed.add((one.event, name))
     assert unnoticed == BLIND
 
@@ -479,5 +485,5 @@ def test_no_line_can_be_left_out(stories: Mapping[str, Entries]) -> None:
         rest = without(told, one)
         numbered = [other.model_copy(update={"seq": number}) for number, other in enumerate(rest, 1)]
         if not audited(told, change(numbered, numbered[-1], entries=len(numbered))):
-            unnoticed.add(one.event)
+            unnoticed.add(f"{one.event} {one.body}")
     assert unnoticed == set()

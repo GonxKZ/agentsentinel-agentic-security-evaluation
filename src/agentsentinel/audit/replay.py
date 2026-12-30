@@ -16,7 +16,17 @@ from agentsentinel.audit._controls import Answered, Controls
 from agentsentinel.audit._told import Broken, Call, Letter, Line, Step, Talk, View, lines_of
 from agentsentinel.audit.verify import Problem
 from agentsentinel.authority import calls, messages
-from agentsentinel.authority.approvals import NOBODY, OVER, REVOKED, binding, document, problem
+from agentsentinel.authority.approvals import (
+    ANOTHER,
+    FORGED,
+    NOBODY,
+    OVER,
+    REVOKED,
+    STRANGER,
+    binding,
+    document,
+    problem,
+)
 from agentsentinel.authority.chain import fingerprint, flaws
 from agentsentinel.canonical import Json, JsonObject, canonical, text_digest
 from agentsentinel.contracts import events as ev
@@ -124,7 +134,7 @@ class _Auditor:
         self.lines, self.start, self.index, self.told = lines, start, 0, False
         self.problems = list[Problem]()
         first, second = lines[0].entry, lines[1].body if len(lines) > 1 else None
-        areas = second.areas if isinstance(second, ev.StateSnapshot) else {}
+        areas: JsonObject = second.areas if isinstance(second, ev.StateSnapshot) else {}
         self.view = View(
             run_id=first.run_id,
             policy=start.policy,
@@ -193,7 +203,7 @@ class _Auditor:
                 self._pending(line.body)
                 self._line(line.body)
             except Broken as error:
-                self.wrong("order", str(error))
+                self.wrong(error.rule, str(error))
             except Exception as error:  # noqa: BLE001
                 # whoever writes a record chooses what it says, and one that cannot be checked is not a good one
                 self.wrong("unreadable", f"it cannot be checked: {type(error).__name__}")
@@ -406,6 +416,8 @@ class _Auditor:
     # permissions
     def _presented(self, body: ev.DelegationPresented) -> None:
         link, letter, view = body.link.body, self.arriving, self.view
+        if self.ended and not self.presented:
+            raise Broken("nobody had to begin another session")
         above = letter.sender.chain if letter else self.presented
         self.presented = (*above, body.link)
         for flaw in flaws(self.presented, self.operator, view.run_id, self.start.limits.links):
@@ -464,7 +476,7 @@ class _Auditor:
             waited = (body.agent, body.cause) == (letter.envelope.recipient, letter.envelope.message)
         else:
             waited = not self.open and body.cause in ON_THEIR_OWN
-        self.agree(waited and not self.ended, "order", "nobody had to begin this session now")
+        self.agree(waited, "order", "nobody had to begin this session now")
         role, handed = self.start.roles[last.agent], letter.handed if letter else None
         self.tell()
         talk = Talk(
@@ -705,7 +717,7 @@ class _Auditor:
         try:
             return piece(self.view.state, area, key).stamp
         except NotPossible as error:
-            raise Broken(f"there was no {source}") from error
+            raise Broken(f"there was no {source}", "state") from error
 
     def _thing(self, call: Call, source: str) -> Retrieval:
         area, _, key = source.partition("/")
@@ -825,9 +837,10 @@ class _Auditor:
             )
             if problem(asked, said, self.approvers, now=0) is None:
                 why = problem(asked, said, self.approvers, self.view.at)
-                return found == (accept and why is None, why)
-        whose = ("bad_signature", "another_question") if body.who in self.approvers else ("unknown_key",)
-        return not body.accept and body.problem in whose
+                # a no may have come as a yes, with a signature that was not of what it said
+                return found == (accept and why is None, why) or (not accept and found == (False, FORGED))
+        why_not = (FORGED, ANOTHER) if body.who in self.approvers else (STRANGER,)
+        return not body.accept and body.problem in why_not
 
     # messages
     def _send(self, call: Call) -> None:

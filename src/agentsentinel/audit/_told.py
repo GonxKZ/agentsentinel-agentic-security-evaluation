@@ -17,6 +17,10 @@ from agentsentinel.mediator.labels import Heard, only
 class Broken(Exception):
     """A line speaks of something that the record has not told, or it is not its turn."""
 
+    def __init__(self, detail: str, rule: str = "order") -> None:
+        super().__init__(detail)
+        self.rule = rule
+
 
 @dataclass(frozen=True, slots=True)
 class Line:

@@ -10,6 +10,8 @@ from agentsentinel.contracts.events import ApprovalRequested
 from agentsentinel.signing import is_signed, public_key, sign
 
 KIND = "approval"
+# why an answer does not count
+STRANGER, FORGED, ANOTHER, LATE = "unknown_key", "bad_signature", "another_question", "too_late"
 NOBODY = "nobody_answered"
 REVOKED = "revoked"  # the permission was taken back while the question was open
 OVER = "run_is_over"
@@ -68,9 +70,9 @@ def answered(seed: bytes, asked: ApprovalDocument, accept: bool) -> SignedApprov
 def problem(asked: ApprovalDocument, answer: SignedApproval, keys: Collection[str], now: int) -> str | None:
     """Why an answer does not count. It does not say what was answered: a no that is well signed has no problem."""
     if answer.who not in keys:
-        return "unknown_key"
+        return STRANGER
     if not is_signed(answer.who, KIND, _document(answer.document), answer.signature):
-        return "bad_signature"
+        return FORGED
     if answer.document.model_copy(update={"accept": True}) != asked:
-        return "another_question"
-    return "too_late" if now > asked.expires else None
+        return ANOTHER
+    return LATE if now > asked.expires else None
